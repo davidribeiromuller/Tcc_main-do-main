@@ -14,10 +14,8 @@ jobs:
           probe() {
             LABEL="$1"; shift
             OUT=$(curl -sS -m 25 -o /tmp/body -w '%{http_code}' "$@" 2>/dev/null) || OUT="000"
-            BODY=$(head -c 200 /tmp/body | tr '\n' ' ')
+            BODY=$(head -c 220 /tmp/body | tr '\n' ' ')
             echo "::notice title=$LABEL::status=$OUT | $BODY"
           }
-          probe "Z1_hello_minimo" "$BASE/diag-hello" -H "apikey: $ANON"
-          probe "Z2_hello_sem_apikey" "$BASE/diag-hello"
-          probe "Z3_announcements_public" "$BASE/announcements-api/public?school=helena-wysocki" -H "apikey: $ANON"
-          probe "Z4_billing_diag" "$BASE/billing-api/public/diagnostico" -H "apikey: $ANON"
+          probe "J1_jsr_supabase_js" "$BASE/diag-jsr" -H "apikey: $ANON"
+          probe "J2_announcements" "$BASE/announcements-api/public" -H "apikey: $ANON"
