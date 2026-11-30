@@ -8,6 +8,14 @@ interface ContactProps {
   currentUser?: User | null;
 }
 
+/**
+ * WhatsApp de atendimento do eloEscola.
+ *
+ * Formato wa.me: código do país + DDD + número, apenas dígitos e sem o "+".
+ * O link do wa.me não aceita espaços, parênteses nem hífen.
+ */
+const NUMERO_WHATSAPP = "5541995119914";
+
 export default function Contact({ onNavigate, currentUser }: ContactProps) {
   const handleEmailRedirect = (subject: string) => {
     if (currentUser) {
@@ -106,8 +114,15 @@ export default function Contact({ onNavigate, currentUser }: ContactProps) {
           </div>
         </a>
 
+        {/*
+          wa.me exige o número em formato internacional, só dígitos: 55 (Brasil)
+          + 41 (DDD) + 995119914. O número antigo era um preenchimento
+          (999999999) e abria uma conversa inexistente.
+        */}
         <a
-          href="https://wa.me/5541999999999"
+          href={`https://wa.me/${NUMERO_WHATSAPP}?text=${encodeURIComponent(
+            "Olá! Preciso de ajuda com o eloEscola."
+          )}`}
           target="_blank"
           rel="noopener noreferrer"
           className="w-full h-14 px-4 bg-white dark:bg-brand-card-dark border border-brand-primary/10 rounded-2xl flex items-center gap-4 hover:bg-brand-primary/10 transition-all text-left"

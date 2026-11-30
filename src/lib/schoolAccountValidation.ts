@@ -192,7 +192,11 @@ export type SchoolRegistrationInput = {
   email: string;
   /** Removido do formulário na rodada 18; opcional para não quebrar chamadas antigas. */
   matricula?: string;
-  cpf: string;
+  /**
+   * Opcional: o CPF saiu do cadastro (a verificação passou a ser o telefone).
+   * Mantido no tipo porque as contas antigas têm o dado e o painel o exibe.
+   */
+  cpf?: string;
   birthdate: string;
   personalEmail: string;
   password: string;
@@ -218,9 +222,13 @@ export function validateSchoolRegistration(
     errors.institution = "Selecione sua instituição de ensino.";
   }
 
-  const emailCheck = checkInstitutionalEmail(input.email, input.allowedDomains);
-  if (!emailCheck.institutional) {
-    errors.email = emailCheck.reason || "E-mail institucional inválido.";
+  /*
+    O e-mail não precisa mais ser institucional. E-mail pessoal cria conta de
+    aplicativo (com assinatura); institucional segue o fluxo escolar. O que
+    continua obrigatório é ser um e-mail de formato válido.
+  */
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test((input.email || "").trim())) {
+    errors.email = "Informe um e-mail válido.";
   }
 
   /*
@@ -231,15 +239,27 @@ export function validateSchoolRegistration(
     continua sendo o que garante a coerência da conta.
   */
 
-  if (!isValidCPF(input.cpf)) {
+  /*
+    CPF deixou de ser exigido. Ele não impedia conta falsa (qualquer número
+    inventado com dígito válido passava) e travava o cadastro de quem errava
+    um dígito. Quando informado, ainda é validado.
+  */
+  if ((input.cpf || "").trim() && !isValidCPF(input.cpf || "")) {
     errors.cpf = "CPF inválido. Confira os 11 dígitos.";
   }
 
   const birthError = validateBirthdate(input.birthdate, input.now);
   if (birthError) errors.birthdate = birthError;
 
-  const personalError = validatePersonalEmail(input.personalEmail);
-  if (personalError) errors.personalEmail = personalError;
+  /*
+    O e-mail de recuperação virou opcional: quem entra com e-mail pessoal já
+    tem um endereço válido na conta, e exigir um segundo e-mail era barreira
+    sem função.
+  */
+  if ((input.personalEmail || "").trim()) {
+    const personalError = validatePersonalEmail(input.personalEmail);
+    if (personalError) errors.personalEmail = personalError;
+  }
 
   const passwordError = validateProvisionalPassword(input.password);
   if (passwordError) errors.password = passwordError;

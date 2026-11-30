@@ -15,6 +15,7 @@
  * navegador. O cliente diz "quero o plano Rede, ciclo anual"; quem calcula
  * preço, desconto, data e status é este arquivo, lendo `plans` do banco.
  */
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import {
   clienteAdmin,
   resolverUsuario,
@@ -37,6 +38,9 @@ import {
   FOUNDER_SLOTS,
 } from "../_shared/subscription.ts";
 import * as mp from "../_shared/mercadopago.ts";
+
+/** Usuário devolvido por `resolverUsuario`: uuid do Auth + e-mail. */
+type UsuarioAutenticado = { id: string; email: string };
 
 const USUARIO_DO_TESTE_NAO_AUTENTICADO = {
   precisaLoginSupabase: true,
@@ -144,6 +148,31 @@ Deno.serve(async (req: Request) => {
       return erro("Rota da instituição não encontrada.", 404);
     }
 
+    // ---------------- Pessoa física (assinatura individual) ----------------
+    //
+    // Quem usa e-mail pessoal não tem `memberships`, então não passa pelo ramo
+    // /school/*. A assinatura dele fica em `user_subscriptions`, ligada a
+    // `users.id` (integer), e não em `subscriptions` (que exige school_id).
+    if (rota.startsWith("/me/")) {
+      if (!usuario) {
+        return erro("Entre com sua conta para ver a assinatura.", 401, USUARIO_DO_TESTE_NAO_AUTENTICADO);
+      }
+      const donoId = await idInternoDoUsuario(admin, usuario.id, usuario.email);
+      if (!donoId) {
+        return erro("Não encontramos sua ficha de usuário para ligar a assinatura.", 404);
+      }
+      if (rota === "/me/subscription" && req.method === "GET") {
+        return await assinaturaIndividual(admin, donoId, usuario);
+      }
+      if (rota === "/me/subscription/start" && req.method === "POST") {
+        return await iniciarAssinaturaIndividual(admin, donoId, usuario, req);
+      }
+      if (rota === "/me/subscription/cancel" && req.method === "POST") {
+        return await cancelarAssinaturaIndividual(admin, donoId, usuario);
+      }
+      return erro("Rota de assinatura individual não encontrada.", 404);
+    }
+
     // ---------------- Proprietário ----------------
     if (rota.startsWith("/owner/")) {
       if (!usuario) {
@@ -249,6 +278,219 @@ async function carregarInscricao(admin: any, schoolId: string) {
     .in("status", ["trialing", "active", "past_due", "suspended"])
     .maybeSingle();
   return data;
+}
+
+/**
+ * Descobre o `users.id` (integer) a partir do uuid do Supabase Auth.
+ *
+ * O projeto usa duas identidades: `auth.users.id` (uuid, do Google) e
+ * `public.users.uid` (texto). A assinatura precisa do id numérico, que é a
+ * chave estrangeira usada no banco.
+ */
+async function idInternoDoUsuario(
+  admin: SupabaseClient,
+  authUserId: string,
+  email: string
+): Promise<number | null> {
+  const { data: porUid } = await admin
+    .from("users")
+    .select("id")
+    .eq("uid", authUserId)
+    .maybeSingle();
+  if (porUid?.id) return Number(porUid.id);
+
+  const alvo = (email || "").trim().toLowerCase();
+  if (!alvo) return null;
+  const { data: porEmail } = await admin
+    .from("users")
+    .select("id")
+    .eq("email", alvo)
+    .maybeSingle();
+  return porEmail?.id ? Number(porEmail.id) : null;
+}
+
+/** Assinatura individual vigente + acesso efetivo (mesma regra do cliente). */
+async function assinaturaIndividual(
+  admin: SupabaseClient,
+  userId: number,
+  usuario: UsuarioAutenticado
+) {
+  const { data } = await admin
+    .from("user_subscriptions")
+    .select("*, plans(name)")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (!data) {
+    return json({
+      assinatura: null,
+      acesso: {
+        podeLer: true,
+        podeEscrever: false,
+        motivo:
+          "Sua conta é de aplicativo e ainda não tem assinatura. Você pode ver o mural e os eventos; para publicar, escolha um plano.",
+        statusEfetivo: "sem_assinatura",
+        diasDeTesteRestantes: null,
+      },
+    });
+  }
+
+  const agora = new Date();
+  const fimTeste = data.trial_ends_at ? new Date(data.trial_ends_at) : null;
+  const fimPeriodo = data.current_period_end ? new Date(data.current_period_end) : null;
+  const dias = (alvo: Date | null) =>
+    alvo ? Math.max(0, Math.ceil((alvo.getTime() - agora.getTime()) / 86400000)) : null;
+
+  let podeEscrever = false;
+  let motivo: string | null = null;
+  let efetivo: string = data.status;
+
+  if (data.status === "trialing") {
+    podeEscrever = !fimTeste || agora <= fimTeste;
+    efetivo = podeEscrever ? "trialing" : "expired";
+    if (!podeEscrever) motivo = "Seu período de teste terminou. Escolha um plano para voltar a publicar.";
+  } else if (data.status === "active") {
+    podeEscrever = !fimPeriodo || agora <= fimPeriodo;
+    efetivo = podeEscrever ? "active" : "past_due";
+    if (!podeEscrever) motivo = "O período pago terminou e não identificamos o pagamento.";
+  } else if (data.status === "past_due") {
+    motivo = "Pagamento pendente. Regularize para voltar a publicar.";
+  } else {
+    motivo =
+      data.status === "canceled"
+        ? "Assinatura cancelada. Seus dados continuam aqui."
+        : "Assinatura expirada. Escolha um plano para voltar a publicar.";
+  }
+
+  return json({
+    assinatura: { ...data, plan_name: (data as any).plans?.name ?? null },
+    acesso: {
+      podeLer: true,
+      podeEscrever,
+      motivo,
+      statusEfetivo: efetivo,
+      diasDeTesteRestantes: data.status === "trialing" ? dias(fimTeste) : null,
+    },
+  });
+}
+
+/** Inicia a assinatura individual no plano escolhido (teste de 30 dias). */
+async function iniciarAssinaturaIndividual(
+  admin: SupabaseClient,
+  userId: number,
+  usuario: UsuarioAutenticado,
+  req: Request
+) {
+  const corpo = await req.json().catch(() => null);
+  const planId = String(corpo?.plan_id || "").trim();
+  const ciclo = corpo?.billing_cycle === "annual" ? "annual" : "monthly";
+  if (!planId) return erro("Informe o plano desejado.");
+
+  const { data: plano } = await admin
+    .from("plans")
+    .select("id, name, is_active")
+    .eq("id", planId)
+    .maybeSingle();
+  if (!plano || !plano.is_active) return erro("Este plano não está disponível.", 404);
+
+  const agora = new Date();
+  const fimTeste = new Date(agora.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+  const { data: existente } = await admin
+    .from("user_subscriptions")
+    .select("*")
+    .eq("user_id", userId)
+    .in("status", ["trialing", "active", "past_due"])
+    .maybeSingle();
+
+  if (existente) {
+    return json({
+      assinatura: existente,
+      mensagem: "Você já tem uma assinatura em andamento. Cancele a atual antes de trocar de plano.",
+    });
+  }
+
+  const { data, error } = await admin
+    .from("user_subscriptions")
+    .insert([
+      {
+        user_id: userId,
+        plan_id: planId,
+        status: "trialing",
+        billing_cycle: ciclo,
+        trial_started_at: agora.toISOString(),
+        trial_ends_at: fimTeste.toISOString(),
+        current_period_start: agora.toISOString(),
+        current_period_end: fimTeste.toISOString(),
+        provider: "sandbox",
+      },
+    ])
+    .select()
+    .single();
+
+  if (error) return erro(`Não foi possível iniciar a assinatura: ${error.message}`, 500);
+
+  await auditar(admin, {
+    actor_email: usuario.email,
+    actor_role: "assinante",
+    action: "assinatura_individual.iniciada",
+    target_type: "user_subscription",
+    target_id: data.id,
+    metadata: { plano: planId, ciclo },
+  });
+
+  return json({
+    assinatura: data,
+    mensagem: `Teste de 30 dias iniciado no plano ${plano.name}. Nenhuma cobrança foi feita.`,
+  });
+}
+
+/** Cancela a assinatura individual no fim do período já pago. */
+async function cancelarAssinaturaIndividual(
+  admin: SupabaseClient,
+  userId: number,
+  usuario: UsuarioAutenticado
+) {
+  const { data: atual } = await admin
+    .from("user_subscriptions")
+    .select("*")
+    .eq("user_id", userId)
+    .in("status", ["trialing", "active", "past_due"])
+    .maybeSingle();
+
+  if (!atual) return erro("Não há assinatura vigente para cancelar.", 404);
+  if (atual.cancel_at_period_end) {
+    return json({
+      assinatura: atual,
+      mensagem: "A assinatura já estava marcada para encerrar no fim do período.",
+    });
+  }
+
+  const { data, error } = await admin
+    .from("user_subscriptions")
+    .update({ cancel_at_period_end: true, updated_at: new Date().toISOString() })
+    .eq("id", atual.id)
+    .select()
+    .single();
+
+  if (error) return erro(`Não foi possível cancelar: ${error.message}`, 500);
+
+  await auditar(admin, {
+    actor_email: usuario.email,
+    actor_role: "assinante",
+    action: "assinatura_individual.cancelada",
+    target_type: "user_subscription",
+    target_id: atual.id,
+    metadata: { encerra_em: atual.current_period_end },
+  });
+
+  return json({
+    assinatura: data,
+    mensagem:
+      "Cancelamento registrado. Você continua com acesso até o fim do período já contratado.",
+  });
 }
 
 async function minhaAssinatura(admin: any, schoolId: string, usuario: { id: string; email: string }): Promise<Response> {

@@ -17,8 +17,6 @@ jobs:
             BODY=$(head -c 200 /tmp/body | tr '\n' ' ')
             echo "::notice title=$LABEL::status=$OUT | $BODY"
           }
-          probe "R1_announcements" "$BASE/announcements-api/public" -H "apikey: $ANON"
-          probe "R2_billing_diag" "$BASE/billing-api/public/diagnostico" -H "apikey: $ANON"
-          probe "R3_billing_owner_sem_jwt" "$BASE/billing-api/owner/overview" -H "apikey: $ANON"
-          probe "R4_webhook_get" "$BASE/billing-webhook" -H "apikey: $ANON"
-          probe "R5_lifecycle_sem_jwt" -X POST "$BASE/billing-lifecycle" -H "apikey: $ANON"
+          probe "S1_me_subscription_sem_jwt" "$BASE/billing-api/me/subscription" -H "apikey: $ANON"
+          probe "S2_billing_diag" "$BASE/billing-api/public/diagnostico" -H "apikey: $ANON"
+          probe "S3_announcements" "$BASE/announcements-api/public" -H "apikey: $ANON"
