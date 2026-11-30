@@ -12,7 +12,7 @@
  * a chave publicável. Cair seria pior que falhar: toda leitura devolveria lista
  * vazia e a tela mostraria "R$ 0,00" como se fosse o faturamento real.
  */
-import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 export interface Contexto {
   /** Cliente com chave de serviço. Ignora RLS. */

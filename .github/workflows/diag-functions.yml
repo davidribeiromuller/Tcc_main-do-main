@@ -14,10 +14,10 @@ jobs:
           probe() {
             LABEL="$1"; shift
             OUT=$(curl -sS -m 25 -o /tmp/body -w '%{http_code}' "$@" 2>/dev/null) || OUT="000"
-            BODY=$(head -c 220 /tmp/body | tr '\n' ' ')
+            BODY=$(head -c 240 /tmp/body | tr '\n' ' ')
             echo "::notice title=$LABEL::status=$OUT | $BODY"
           }
-          probe "N1_npm_supabase" "$BASE/diag-npm" -H "apikey: $ANON"
-          probe "N2_esmsh_supabase" "$BASE/diag-esm" -H "apikey: $ANON"
-          probe "N3_jsr_controle" "$BASE/diag-jsr" -H "apikey: $ANON"
-          probe "N4_hello_controle" "$BASE/diag-hello" -H "apikey: $ANON"
+          probe "P1_public_com_apikey" "$BASE/announcements-api/public?school=helena-wysocki" -H "apikey: $ANON"
+          probe "P2_public_sem_jwt_sem_apikey" "$BASE/announcements-api/public"
+          probe "P3_post_sem_jwt" -X POST "$BASE/announcements-api/publicar" -H "apikey: $ANON" -H "Content-Type: application/json" -d '{"title":"diag","body":"diag","global":true}'
+          probe "P4_billing_diag" "$BASE/billing-api/public/diagnostico" -H "apikey: $ANON"
