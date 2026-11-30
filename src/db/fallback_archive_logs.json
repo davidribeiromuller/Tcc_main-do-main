@@ -1,5 +1,19 @@
 [
   {
+    "id": 1796038598010,
+    "processedAt": "2026-11-30T11:36:38.010Z",
+    "archivedCount": 1,
+    "details": "Rotina de retenção: 1 evento(s) ultrapassando 3 dias de encerramento arquivados com sucesso.",
+    "status": "success"
+  },
+  {
+    "id": 1795569917494,
+    "processedAt": "2026-11-25T01:25:17.494Z",
+    "archivedCount": 1,
+    "details": "Rotina de retenção: 1 evento(s) ultrapassando 3 dias de encerramento arquivados com sucesso.",
+    "status": "success"
+  },
+  {
     "id": 1794916876601,
     "processedAt": "2026-11-17T12:01:16.601Z",
     "archivedCount": 1,

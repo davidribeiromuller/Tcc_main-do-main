@@ -89,7 +89,14 @@ console.log("=== 4. Cabeçalho não consome a tela ===\n");
 console.log("=== 5. KPIs em faixa única rolável ===\n");
 {
   ok("KPIs usam faixa horizontal rolável",
-    /flex items-center gap-1\.5 sm:gap-2 overflow-x-auto no-scrollbar scroll-x-snap/.test(painel));
+    /items-center gap-1\.5 sm:gap-2 overflow-x-auto no-scrollbar scroll-x-snap/.test(painel));
+  /*
+    Rodada 49: as abas Comunicados/Assinantes/Financeiro têm indicadores
+    próprios; as pílulas de contas totais ficam escondidas nelas para o
+    conteúdo não nascer empurrado para fora da tela.
+  */
+  ok("faixa de KPIs some nas abas com indicadores próprios",
+    /\["comunicados", "assinantes", "financeiro"\]\.includes\(activeTab\)/.test(painel));
   ok("KPIs não usam mais flex-wrap no mobile",
     !/mt-3 flex flex-wrap items-center gap-2/.test(painel));
   ok("pílulas de KPI não encolhem", /shrink-0 rounded-xl border pl-2/.test(painel));

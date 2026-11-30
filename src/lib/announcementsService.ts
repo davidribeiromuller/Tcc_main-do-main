@@ -23,7 +23,7 @@
  * banco não está configurado ou está fora do ar, para não perder o texto que a
  * pessoa acabou de escrever.
  */
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase.ts";
+import { getEffectiveSupabaseAnonKey, getSupabaseClient, isSupabaseConfigured } from "./supabase.ts";
 import { saveNews } from "./schoolNewsStore.ts";
 import type { SchoolNewsItem } from "./schoolsData.ts";
 
@@ -318,7 +318,13 @@ export async function publicarComunicado(entrada: {
       const timer = setTimeout(() => controlador.abort(), 15000);
       const res = await fetch(`${url}/publicar`, {
         method: "POST",
-        headers: { Authorization: token, "Content-Type": "application/json" },
+        // `apikey` é exigido pelo gateway das Edge Functions; sem ele a recusa
+        // vem sem CORS e o navegador só reporta "Failed to fetch".
+        headers: {
+          Authorization: token,
+          apikey: getEffectiveSupabaseAnonKey(),
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           // Global (school_id nulo) quando não há escola — só o proprietário
           // consegue; a função recusa os demais.

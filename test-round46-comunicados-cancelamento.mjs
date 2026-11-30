@@ -192,6 +192,29 @@ checar("painel mostra o total de confirmados", /confirmadosPorEvento/.test(paine
 checar("painel mostra quem autorizou o evento", /authorizedByName \|\| .*creatorName|creatorName \|\|/.test(painel));
 
 // ---------------------------------------------------------------------------
+console.log("\n9. Rodada 49: gateway das Edge Functions e comunicado pela tela da escola");
+// ---------------------------------------------------------------------------
+const billing = ler("src/lib/billingApi.ts");
+const escolaDetalhe = ler("src/components/SchoolDetail.tsx");
+
+checar("billing-api envia o header apikey", /apikey: getEffectiveSupabaseAnonKey\(\)/.test(billing));
+checar("billing-api usa o import nomeado da chave", /import \{[^}]*getEffectiveSupabaseAnonKey[^}]*\} from "\.\/supabase\.ts"/.test(billing));
+checar("comunicados também enviam apikey", /apikey: getEffectiveSupabaseAnonKey\(\)/.test(anuncios));
+checar("erro de rede do financeiro explica a causa", /bloqueio de rede|gateway do Supabase/.test(billing));
+
+checar(
+  "tela da escola não posta mais em /api/",
+  !/\/api\/schools\/\$\{school\.slug\}\/news/.test(escolaDetalhe)
+);
+checar("tela da escola publica pelo serviço de comunicados", /publicarComunicado\(\{/.test(escolaDetalhe) && /schoolSlug: school\.slug/.test(escolaDetalhe));
+checar("tela da escola avisa quando só salvou localmente", /resultado\.error|não foi publicado no servidor/.test(escolaDetalhe));
+checar("tela da escola não chama mais o parse de /api", !/safeParseJsonResponse\(/.test(escolaDetalhe));
+
+const painel49 = ler("src/components/AdminPanel.tsx");
+checar("barra de busca de eventos só na aba de eventos", /: activeTab === "events" \? \(/.test(painel49));
+checar("conteúdo das abas novas não herda busca de eventos", /: null\}/.test(painel49));
+
+// ---------------------------------------------------------------------------
 console.log("\n" + "─".repeat(66));
 if (falhas.length === 0) {
   console.log(`✅ ${ok} verificações OK, 0 falha(s)`);

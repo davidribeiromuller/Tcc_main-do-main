@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { SchoolProfile, SchoolNewsItem, SchoolEventItem } from "../lib/schoolsData";
 import { mergeNews, saveNews } from "../lib/schoolNewsStore.ts";
-import { safeParseJsonResponse } from "../lib/apiResilience.ts";
+import { paraSchoolNews, publicarComunicado } from "../lib/announcementsService.ts";
 import { User } from "../types";
 import {
   ArrowLeft,
@@ -97,49 +97,51 @@ export const SchoolDetail: React.FC<SchoolDetailProps> = ({
 
     setSubmittingNews(true);
     try {
-      const token = localStorage.getItem("token") || "";
-      const res = await fetch(`/api/schools/${school.slug}/news`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          title: newsTitle.trim(),
-          description: newsDescription.trim(),
-          category: newsCategory,
-          author: isThisSchool ? school.shortName : "Administração eloEscola"
-        })
+      /*
+        Antes daqui saía um POST para `/api/schools/<slug>/news`. Essa rota só
+        existe no servidor Express local — no GitHub Pages não há backend, e o
+        pedido recebia o `index.html` de volta. O `safeParseJsonResponse`
+        detectava a resposta não-JSON e mostrava ao usuário o alerta genérico
+        "Não foi possível carregar as informações", enquanto o comunicado NÃO
+        era publicado em lugar nenhum.
+
+        Agora a escrita vai para a tabela `school_announcements`, pela Edge
+        Function `announcements-api` — a mesma via do Portal da Escola. Assim o
+        comunicado aparece em qualquer aparelho, não só neste.
+      */
+      const resultado = await publicarComunicado({
+        schoolSlug: school.slug,
+        title: newsTitle.trim(),
+        body: newsDescription.trim(),
+        category: newsCategory,
+        audience: "all",
+        authorName: isThisSchool ? school.shortName : "Administração eloEscola",
+        authorEmail: currentUser?.email ?? null,
+        // Regra do produto: 2 dias e o comunicado sai do ar sozinho.
+        diasParaExpirar: 2,
       });
 
-      const parsed = await safeParseJsonResponse<any>(res, {});
-      if (!res.ok) {
-        throw new Error(parsed.data?.error || parsed.error || "Falha ao publicar comunicado.");
+      if (resultado.comunicado) {
+        const created = paraSchoolNews([resultado.comunicado])[0];
+        if (created) {
+          school.news = mergeNews(school.slug, [created, ...(school.news || [])]);
+          onSchoolUpdate?.({ ...school });
+        }
+        setNewsTitle("");
+        setNewsDescription("");
+        setShowNewsModal(false);
+        setActiveTab("news");
+        alert("Comunicado publicado! Ele já está visível para todos os aparelhos.");
+        return;
       }
 
-      if (res.ok && parsed.ok && parsed.data?.school && onSchoolUpdate) {
-        onSchoolUpdate(parsed.data.school);
-      } else if (res.ok && parsed.ok && parsed.data?.news) {
-        school.news.unshift(parsed.data.news);
-      } else {
-        // Sem backend (GitHub Pages é estático): persiste localmente para que o
-        // comunicado realmente apareça no mural da escola.
-        const created = saveNews(school.slug, {
-          title: newsTitle.trim(),
-          description: newsDescription.trim(),
-          category: newsCategory,
-          author: isThisSchool ? school.shortName : "Administração eloEscola"
-        });
-        school.news = mergeNews(school.slug, [created, ...(school.news || [])]);
-      }
-
-      setNewsTitle("");
-      setNewsDescription("");
-      setShowNewsModal(false);
-      setActiveTab("news");
-      alert("Comunicado publicado com sucesso no mural da escola!");
+      /*
+        Falhou no servidor. A UI diz a verdade: o texto ficou neste aparelho e
+        mais ninguém o vê. Anunciar sucesso aqui era o pior dos mundos.
+      */
+      alert(resultado.error || "O comunicado não foi publicado no servidor.");
     } catch (err: any) {
-      alert(err.message || "Erro ao publicar notícia.");
+      alert(err.message || "Erro ao publicar comunicado.");
     } finally {
       setSubmittingNews(false);
     }
