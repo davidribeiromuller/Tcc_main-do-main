@@ -1336,7 +1336,16 @@ export default function AdminPanel({
             (~120px) e empurravam a lista para fora da tela. Agora é uma faixa
             única com rolagem horizontal e snap.
           */}
-          <div className="mt-2.5 sm:mt-3 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar scroll-x-snap -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap">
+          {/*
+            As abas de Comunicados, Assinantes e Financeiro trazem os próprios
+            números. Manter aqui as pílulas de contas totais só empurrava o
+            conteúdo para baixo e fazia parecer que a aba não tinha carregado.
+          */}
+          <div
+            className={`mt-2.5 sm:mt-3 items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar scroll-x-snap -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap ${
+              ["comunicados", "assinantes", "financeiro"].includes(activeTab) ? "hidden" : "flex"
+            }`}
+          >
             {[
               {
                 label: "Contas totais",
@@ -1516,7 +1525,7 @@ export default function AdminPanel({
                 })}
               </div>
             </>
-          ) : (
+          ) : activeTab === "events" ? (
             <div className="flex flex-col sm:flex-row items-center gap-3 mt-4">
               <div className="relative flex-1 w-full">
                 <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
@@ -1550,7 +1559,7 @@ export default function AdminPanel({
                 </button>
               </div>
             </div>
-          )}
+          ) : null}
         </div>
       </div>
 

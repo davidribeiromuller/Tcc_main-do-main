@@ -28,7 +28,7 @@
  * Se não houver JWT (login por senha local), a função responde 401 com
  * `precisaLoginSupabase`. A UI mostra o motivo em vez de "erro inesperado".
  */
-import { getSupabaseClient, isSupabaseConfigured } from "./supabase.ts";
+import { getEffectiveSupabaseAnonKey, getSupabaseClient, isSupabaseConfigured } from "./supabase.ts";
 
 /** Mesmo padrão de resposta da função, para a UI tratar igual em todo lugar. */
 export interface ApiResult<T> {
@@ -96,10 +96,17 @@ async function request<T>(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
 
+    /*
+      O header `apikey` NÃO é opcional: o gateway do Supabase recusa chamadas a
+      `/functions/v1/*` sem ele, e a recusa vem sem os headers de CORS — o
+      navegador então transforma tudo em "Failed to fetch", sem corpo e sem
+      status. Era exatamente a mensagem que aparecia na aba Financeiro.
+    */
     const res = await fetch(`${baseUrl()}${path}`, {
       method: init.method,
       headers: {
         ...(auth ? { Authorization: auth } : {}),
+        apikey: getEffectiveSupabaseAnonKey(),
         "Content-Type": "application/json",
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
@@ -139,7 +146,8 @@ async function request<T>(
       data: null,
       error: abortou
         ? "O servidor demorou demais para responder. Tente novamente."
-        : `Não foi possível falar com o servidor financeiro: ${err?.message || "sem conexão"}.`,
+        : `Não foi possível falar com o servidor financeiro (${err?.message || "sem conexão"}). ` +
+          "Isso costuma ser bloqueio de rede, extensão do navegador ou o gateway do Supabase recusando a chamada."
     };
   }
 }
