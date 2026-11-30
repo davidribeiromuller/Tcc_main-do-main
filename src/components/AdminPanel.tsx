@@ -2783,6 +2783,15 @@ export default function AdminPanel({
             schoolSlug={escolaDoUsuario?.slug ?? null}
             schoolName={escolaDoUsuario?.shortName ?? null}
             podePublicarGlobal={isChefe}
+            /*
+              Lista real de escolas cadastradas, não o catálogo estático. O
+              seletor oferece só o que existe no banco — assim não há como
+              escolher uma escola e receber "instituição não encontrada".
+            */
+            escolas={escolasPerfil.map((e) => ({
+              slug: e.slug,
+              nome: e.shortName || e.name,
+            }))}
             onShowToast={onShowToast}
           />
         )}

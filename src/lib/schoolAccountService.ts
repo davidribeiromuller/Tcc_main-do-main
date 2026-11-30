@@ -9,6 +9,13 @@ import type { User } from "../types.ts";
 export type SchoolRegistrationData = SchoolRegistrationInput & {
   /** Quando true, exige vínculo prévio em `institutional_links`. */
   requireLink?: boolean;
+  /** Celular informado no cadastro, com DDI (ex.: 5541995119914). */
+  phone?: string;
+  /**
+   * "escola" quando o e-mail é institucional; "app" quando é pessoal e a
+   * pessoa assina por conta própria.
+   */
+  vinculo?: "escola" | "app";
 };
 
 export type SchoolRegistrationResult = {
@@ -108,6 +115,31 @@ export async function registerSchoolAccount(
     return { success: false, error: "Banco de dados indisponível. Tente novamente em instantes." };
   }
 
+  /*
+    Telefone repetido é o sinal mais confiável de conta duplicada — mais do que
+    o CPF, que era pedido mas nunca conferido contra nada.
+  */
+  const telefoneDigitos = (data.phone || "").replace(/\D/g, "");
+  if (telefoneDigitos.length > 0) {
+    try {
+      const { data: comTelefone } = await getSupabaseClient()
+        .from("users")
+        .select("id")
+        .eq("phone", (data.phone || "").trim())
+        .limit(1);
+      if (comTelefone && comTelefone.length > 0) {
+        return {
+          success: false,
+          error:
+            "Este celular já está ligado a outra conta. Se a conta é sua, entre ou recupere o acesso.",
+          fieldErrors: { phone: "Celular já cadastrado." },
+        };
+      }
+    } catch (err) {
+      console.warn("[schoolAccount] Falha ao checar telefone:", err);
+    }
+  }
+
   // 2. E-mail já cadastrado?
   const existente = await findUserByEmailDirectInSupabase(email);
   if (existente) {
@@ -147,14 +179,24 @@ export async function registerSchoolAccount(
     nome: data.nome.trim(),
     email,
     password: data.password,
-    cpf: data.cpf,
-    phone: "",
+    cpf: (data.cpf || "").trim(),
+    /*
+      O telefone passou a ser obrigatório no formulário: é por ele que a conta
+      é confirmada. Antes ia sempre vazio, então nunca havia como contatar ou
+      verificar ninguém.
+    */
+    phone: (data.phone || "").trim(),
     birthdate: data.birthdate,
     gender: "Não informado",
     role,
     institution: data.institution,
     matricula: (data.matricula || "").trim(),
-    personal_email: data.personalEmail.trim().toLowerCase(),
+    /*
+      O e-mail de recuperação agora é opcional: quem entra com e-mail pessoal
+      já usou o próprio e-mail na conta, e repetir o mesmo endereço não faz
+      sentido.
+    */
+    personal_email: (data.personalEmail || "").trim().toLowerCase(),
     must_change_password: true,
   } as any);
 

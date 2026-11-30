@@ -102,8 +102,14 @@ console.log(`\n=== Renderização em ${LARGURA}px de largura ===`);
 
   const texto = document.body.textContent ?? "";
   ok("cadastro não pede matrícula", !/Matrícula/i.test(texto));
-  ok("cadastro pede CPF", /CPF/.test(texto));
-  ok("cadastro pede e-mail institucional", /e-mail institucional/i.test(texto));
+  /*
+    Rodada 50: o CPF saiu do formulário (não evitava conta falsa e travava o
+    cadastro) e o e-mail institucional deixou de ser obrigatório — e-mail
+    pessoal cria conta de aplicativo, com assinatura.
+  */
+  ok("cadastro não pede mais CPF", !/\bCPF\b/.test(texto));
+  ok("cadastro aceita e-mail pessoal", /e-mail pessoal/i.test(texto));
+  ok("cadastro pede celular para verificação", /Celular/i.test(texto));
   // O grid de "Nascimento / Gênero" fica no passo 2 do formulário, que só
   // aparece depois de avançar. Verificamos no fonte.
   const fonteRegistro = readFileSync("./src/components/Register.tsx", "utf8");

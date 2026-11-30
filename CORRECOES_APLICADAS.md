@@ -2140,3 +2140,71 @@ Bateria completa: **29 suítes, 0 falhas**. `tsc --noEmit` e `build` limpos.
 - `preapproval` (assinatura recorrente) não implementado;
 - checkout de cartão no navegador não implementado;
 - `MERCADOPAGO_ACCESS_TOKEN` ainda ausente.
+
+---
+
+## 37. Rodada 49 — os dois erros de tela
+
+### 37.1 "Failed to fetch" nas abas Assinantes e Financeiro
+
+**Sintoma:** o aviso amarelo "Não foi possível falar com o servidor
+financeiro: Failed to fetch".
+
+**Causa:** `billingApi` chamava `/functions/v1/billing-api` **sem o header
+`apikey`**. O gateway do Supabase exige esse header em toda chamada a Edge
+Function, e a recusa acontece na borda — antes da função executar. Como a
+resposta de erro vem sem os headers de CORS, o navegador não entrega status
+nem corpo à página: sobra só `TypeError: Failed to fetch`.
+
+Duas evidências fecharam o diagnóstico:
+
+1. a mensagem foi "Failed to fetch", não "entre com a conta do Google" — esta
+   última é o 401 tratado, o que prova que **havia sessão** e que o pedido
+   realmente saiu;
+2. os dados diretos do banco (usuários, eventos) carregavam na mesma tela, o
+   que descarta queda de rede geral. Só o caminho das Edge Functions falhava.
+
+O mesmo defeito existia em `announcementsService` — a publicação de
+comunicado dependia dele. Os dois passaram a enviar
+`apikey: getEffectiveSupabaseAnonKey()`.
+
+### 37.2 Comunicado não publicava em `/escolas/<slug>`
+
+**Sintoma:** alerta "Não foi possível carregar as informações" ao publicar.
+
+Havia **duas telas** com o mesmo botão:
+
+| Tela | Rota | Estado |
+|---|---|---|
+| `SchoolPortal` | `schoolPortal` | corrigida na rodada 48 |
+| `SchoolDetail` | `/escolas/<slug>` | **era esta a do erro** |
+
+`SchoolDetail` fazia `POST /api/schools/<slug>/news`. Essa rota existe apenas
+no Express local: no GitHub Pages o pedido recebia o `index.html` (200,
+`text/html`), o `safeParseJsonResponse` detectava não-JSON e mostrava o
+alerta genérico — e o comunicado não era gravado em lugar nenhum.
+
+Agora publica pela `announcements-api`, como o Portal da Escola, e avisa
+quando o texto ficou só no aparelho.
+
+### 37.3 Barra de busca e KPIs vazando entre abas
+
+No cabeçalho do painel, a barra de busca de **eventos** era o ramo `else` da
+condição `users || blocked` — ou seja, aparecia em qualquer aba nova,
+inclusive Assinantes e Financeiro. Passou a ser explícita
+(`: activeTab === "events" ? ... : null`).
+
+As pílulas de KPIs (contas totais, ativos, bloqueados, alunos, eventos) ficam
+ocultas nas abas Comunicados/Assinantes/Financeiro, que trazem os próprios
+indicadores.
+
+### 37.4 Verificação
+
+`test-round46` foi de 69 para **79** verificações (bloco 9: `apikey` nas duas
+funções, troca de rota em `SchoolDetail`, condição das abas). `test-round20`
+foi atualizado porque a regra dos KPIs mudou de propósito. Bateria: **29
+suítes, 0 falhas**. `tsc` e `build` limpos.
+
+> Se o "Failed to fetch" voltar mesmo com o `apikey` no lugar, a causa é
+> externa: extensão de bloqueio, DNS filtrado ou rede corporativa. A mensagem
+> de erro agora cita essas hipóteses em vez de só repetir o erro do navegador.

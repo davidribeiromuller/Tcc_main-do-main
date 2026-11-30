@@ -1,17 +1,20 @@
 import React, { useState } from "react";
 import { motion } from "motion/react";
-import { User2, Mail, Lock, CreditCard, Calendar, Users, Building, ArrowLeft, Phone, AtSign } from "lucide-react";
+import { User2, Mail, Lock, Calendar, Users, Building, ArrowLeft, Phone, AtSign, BadgeCheck, GraduationCap } from "lucide-react";
 import { SCHOOLS_LIST } from "../lib/schools.ts";
 import { fetchJsonApi } from "../lib/staticHosting.ts";
-import { formatCPF, validateSchoolRegistration } from "../lib/schoolAccountValidation.ts";
+import { validateSchoolRegistration } from "../lib/schoolAccountValidation.ts";
 
 interface RegisterProps {
   onRegister: (data: {
     nome: string;
     email: string;
     password?: string;
-    cpf: string;
+    /** Removido do cadastro: era usado para validar e hoje é só um campo livre no banco. */
+    cpf?: string;
     phone: string;
+    /** "escola" = conta escolar; "app" = pessoa física que assina o app. */
+    vinculo?: "escola" | "app";
     birthdate: string;
     gender: string;
     role: string;
@@ -33,7 +36,6 @@ export default function Register({
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [cpf, setCpf] = useState("");
   const [phone, setPhone] = useState("");
   const [birthdate, setBirthdate] = useState("");
   const [gender, setGender] = useState("");
@@ -41,12 +43,39 @@ export default function Register({
   const [role, setRole] = useState("Aluno");
   const [personalEmail, setPersonalEmail] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  /**
+   * Perfil da conta. Antes era fixo em "Aluno", o que obrigava todo mundo a
+   * entrar como aluno — inclusive quem só trabalha na escola.
+   */
+  const [perfil, setPerfil] = useState<"Aluno" | "Funcionário ADM">("Aluno");
+  /**
+   * DDI do celular. Sem isso, "41 99511-9914" virava o número internacional
+   * "41995119914", que não é um destino válido para a verificação.
+   */
+  const [ddi, setDdi] = useState("55");
 
   const [currentStep, setCurrentStep] = useState<1 | 2>(1);
   const [isCheckingEmail, setIsCheckingEmail] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [emailError, setEmailError] = useState(false);
+
+  /**
+   * E-mail institucional ou pessoal?
+   *
+   * A regra antiga recusava Gmail/Hotmail no cadastro. Isso travava justamente
+   * quem quer usar o app sem pertencer a uma escola. Agora os dois entram: o
+   * institucional segue o fluxo escolar; o pessoal cria conta de aplicativo,
+   * que só passa a valer com uma assinatura ativa.
+   */
+  const emailNormalizado = email.trim().toLowerCase();
+  const emailPareceValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNormalizado);
+  const emailEhInstitucional =
+    emailPareceValido &&
+    (emailNormalizado.endsWith(".edu.br") ||
+      emailNormalizado.includes("@escola.") ||
+      emailNormalizado.includes(".pr.gov.br") ||
+      emailNormalizado.includes(".gov.br"));
 
   React.useEffect(() => {
     if (registerError) {
@@ -59,21 +88,6 @@ export default function Register({
     setEmail(e.target.value);
     if (emailError) setEmailError(false);
     if (error) setError("");
-  };
-
-  // Apply CPF Mask
-  const handleCpfChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    let value = e.target.value.replace(/\D/g, "");
-    if (value.length > 11) value = value.slice(0, 11);
-    
-    if (value.length > 9) {
-      value = value.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
-    } else if (value.length > 6) {
-      value = value.replace(/(\d{3})(\d{3})(\d{1,3})/, "$1.$2.$3");
-    } else if (value.length > 3) {
-      value = value.replace(/(\d{3})(\d{1,3})/, "$1.$2");
-    }
-    setCpf(value);
   };
 
   // Smart Phone Formatting (+XX XX X XXXX-XXXX or (XX) XXXXX-XXXX)
@@ -141,9 +155,8 @@ export default function Register({
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!cleanEmail || !emailRegex.test(cleanEmail)) {
-      setError("Por favor, informe um endereço de e-mail escolar válido (exemplo: aluno@escola.pr.gov.br)!");
+    if (!cleanEmail || !emailPareceValido) {
+      setError("Informe um endereço de e-mail válido.");
       setEmailError(true);
       return;
     }
@@ -153,15 +166,15 @@ export default function Register({
       return;
     }
 
-    const cleanCpfDigits = cpf.replace(/\D/g, "");
-    if (cleanCpfDigits.length > 0 && cleanCpfDigits.length !== 11) {
-      setError("O CPF digitado deve conter exatamente 11 dígitos numéricos!");
-      return;
-    }
-
+    /*
+      O CPF saiu do cadastro. Ele era pedido "para evitar spam", mas spam não
+      se evita com um número que pode ser inventado — e o campo ainda travava
+      o cadastro quando o dígito verificador não batia. A verificação real
+      passa a ser o telefone, confirmado por código.
+    */
     const cleanPhoneDigits = phone.replace(/\D/g, "");
-    if (cleanPhoneDigits.length > 0 && cleanPhoneDigits.length < 8) {
-      setError("Por favor, informe um telefone válido com DDD!");
+    if (cleanPhoneDigits.length < 10) {
+      setError("Informe um celular com DDD — ele será confirmado por código.");
       return;
     }
 
@@ -232,12 +245,11 @@ export default function Register({
     const erros = validateSchoolRegistration({
       nome,
       email,
-      cpf,
       birthdate,
       personalEmail,
       password,
       institution: institution || SCHOOLS_LIST[0] || "",
-      role: "Aluno",
+      role: perfil,
     });
 
     if (Object.keys(erros).length > 0) {
@@ -252,11 +264,11 @@ export default function Register({
         nome: nome.trim(),
         email: email.trim().toLowerCase(),
         password,
-        cpf: cpf.trim(),
-        phone: phone.trim(),
+        phone: `${ddi}${phone.replace(/\D/g, "")}`,
         birthdate: birthdate.trim(),
         gender: gender || "Não informado",
-        role: "Aluno",
+        role: perfil,
+        vinculo: emailEhInstitucional ? "escola" : "app",
         institution: institution || SCHOOLS_LIST[0] || "Escola estadual Helena Wysocki",
         matricula: "",
         personalEmail: personalEmail.trim().toLowerCase(),
@@ -373,8 +385,8 @@ export default function Register({
               <span className="text-[11px] text-red-600 dark:text-red-400">{fieldErrors.email}</span>
             ) : (
               <span className="text-[11px] text-slate-400">
-                Use o e-mail institucional fornecido pela escola. E-mails pessoais (Gmail, Hotmail)
-                não são aceitos aqui.
+                Pode ser o e-mail da escola (aluno@escola.pr.gov.br) ou um e-mail pessoal.
+                Com e-mail pessoal a conta é de aplicativo e precisa de assinatura para usar.
               </span>
             )}
           </div>
@@ -401,39 +413,87 @@ export default function Register({
           </div>
 
           <div className="flex flex-col gap-1">
-            <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">CPF</label>
-            <div className="relative">
-              <CreditCard className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-              <input
-                type="text"
-                value={cpf}
-                onChange={handleCpfChange}
-                placeholder="000.000.000-00"
-                className={`w-full h-12 pl-11 pr-4 bg-white dark:bg-brand-card-dark border rounded-xl focus:ring-2 focus:ring-brand-accent/50 focus:outline-none text-sm ${
-                  fieldErrors.cpf
-                    ? "border-red-400 focus:border-red-400"
-                    : "border-brand-primary focus:border-brand-accent"
-                }`}
-              />
+            <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Número de Celular *
+            </label>
+            <div className="flex gap-2">
+              <select
+                value={ddi}
+                onChange={(e) => setDdi(e.target.value)}
+                aria-label="Código do país"
+                className="h-12 w-24 px-2 bg-white dark:bg-brand-card-dark border border-brand-primary rounded-xl text-sm focus:ring-2 focus:ring-brand-accent/50 focus:outline-none focus:border-brand-accent"
+              >
+                <option value="55">+55</option>
+                <option value="54">+54</option>
+                <option value="351">+351</option>
+                <option value="1">+1</option>
+              </select>
+              <div className="relative flex-1">
+                <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  value={phone}
+                  onChange={handlePhoneChange}
+                  placeholder="(41) 99999-9999"
+                  className="w-full h-12 pl-11 pr-4 bg-white dark:bg-brand-card-dark border border-brand-primary rounded-xl focus:ring-2 focus:ring-brand-accent/50 focus:outline-none focus:border-brand-accent text-sm"
+                />
+              </div>
             </div>
-            {fieldErrors.cpf && (
-              <span className="text-[11px] text-red-600 dark:text-red-400">{fieldErrors.cpf}</span>
-            )}
+            <span className="text-[11px] text-slate-400">
+              Vamos enviar um código para este número confirmar que ele é seu.
+            </span>
           </div>
 
-          <div className="flex flex-col gap-1">
-            <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">Número de Celular</label>
-            <div className="relative">
-              <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
-              <input
-                type="text"
-                value={phone}
-                onChange={handlePhoneChange}
-                placeholder="+55 41 9 9999-9999 ou (41) 99999-9999"
-                className="w-full h-12 pl-11 pr-4 bg-white dark:bg-brand-card-dark border border-brand-primary rounded-xl focus:ring-2 focus:ring-brand-accent/50 focus:outline-none focus:border-brand-accent text-sm"
-              />
+          {/*
+            Perfil da conta. Só aparece "aluno" quando o e-mail é institucional:
+            quem usa e-mail pessoal está criando conta de aplicativo, e o papel
+            dele na escola não é o que define o acesso — a assinatura é.
+          */}
+          {emailEhInstitucional && (
+            <div className="flex flex-col gap-1">
+              <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Você entra na escola como
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  { id: "Aluno", rotulo: "Aluno", icone: <GraduationCap size={15} /> },
+                  { id: "Funcionário ADM", rotulo: "Funcionário", icone: <BadgeCheck size={15} /> },
+                ] as const).map((op) => (
+                  <button
+                    key={op.id}
+                    type="button"
+                    onClick={() => setPerfil(op.id)}
+                    className={`h-11 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition cursor-pointer ${
+                      perfil === op.id
+                        ? "bg-brand-primary text-white border-brand-primary"
+                        : "bg-white dark:bg-brand-card-dark border-brand-primary/40 text-slate-600 dark:text-slate-300"
+                    }`}
+                  >
+                    {op.icone}
+                    {op.rotulo}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
+
+          {/*
+            Deixa claro, antes de continuar, que e-mail pessoal cria conta de
+            aplicativo e que o acesso depende de assinatura. Descobrir isso só
+            depois de preencher tudo seria uma armadilha.
+          */}
+          {emailPareceValido && !emailEhInstitucional && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/20 dark:border-amber-800 p-3">
+              <p className="text-[11px] font-semibold text-amber-900 dark:text-amber-200">
+                Conta de aplicativo (e-mail pessoal)
+              </p>
+              <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5 leading-relaxed">
+                Você pode criar a conta e usar o app. O acesso completo fica liberado com uma
+                assinatura ativa — sem ela, dá para ver o mural e os eventos, mas não publicar.
+              </p>
+            </div>
+          )}
 
           <button
             onClick={handleNext}
@@ -480,7 +540,7 @@ export default function Register({
 
           <div className="flex flex-col gap-1">
             <label className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              E-mail pessoal (recuperação) *
+              E-mail pessoal (recuperação)
             </label>
             <div className="relative">
               <AtSign className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />

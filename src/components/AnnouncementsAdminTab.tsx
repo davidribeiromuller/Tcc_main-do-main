@@ -22,6 +22,13 @@ import {
   type PublicoAlvo,
 } from "../lib/announcementsService.ts";
 
+export interface EscolaOpcao {
+  /** Slug usado na URL e no banco (`schools.slug`). */
+  slug: string;
+  /** Nome legível, para o seletor. */
+  nome: string;
+}
+
 interface Props {
   /** Slug da escola do usuário logado, se houver. */
   schoolSlug?: string | null;
@@ -29,6 +36,12 @@ interface Props {
   schoolName?: string | null;
   /** `true` para o proprietário da plataforma (pode publicar global). */
   podePublicarGlobal?: boolean;
+  /**
+   * Escolas em que o proprietário pode publicar. Sem esta lista não há como
+   * escolher o destino: o comunicado saía sempre para "a escola do usuário"
+   * ou para a rede inteira, sem meio-termo.
+   */
+  escolas?: EscolaOpcao[];
   onShowToast?: (mensagem: string, tipo?: "success" | "error" | "warning" | "info") => void;
 }
 
@@ -36,6 +49,7 @@ export default function AnnouncementsAdminTab({
   schoolSlug,
   schoolName,
   podePublicarGlobal = false,
+  escolas = [],
   onShowToast,
 }: Props) {
   const [lista, setLista] = useState<Comunicado[]>([]);
@@ -47,7 +61,20 @@ export default function AnnouncementsAdminTab({
   const [categoria, setCategoria] = useState<string>("Comunicado");
   const [publico, setPublico] = useState<PublicoAlvo>("all");
   const [dias, setDias] = useState<number>(2);
-  const [global, setGlobal] = useState(false);
+  /**
+   * Destino do comunicado:
+   * - "rede"  → global, aparece em todas as escolas;
+   * - "escola"→ escola escolhida no seletor.
+   * Antes era um booleano `global`, o que só permitia "a minha escola" ou
+   * "todas" — não dava para avisar uma escola específica.
+   */
+  const [destino, setDestino] = useState<"escola" | "rede">("escola");
+  const [escolaEscolhida, setEscolaEscolhida] = useState<string>(schoolSlug || "");
+  const global = destino === "rede";
+
+  useEffect(() => {
+    if (!escolaEscolhida && schoolSlug) setEscolaEscolhida(schoolSlug);
+  }, [schoolSlug, escolaEscolhida]);
   const [publicando, setPublicando] = useState(false);
 
   const recarregar = async () => {
@@ -67,8 +94,9 @@ export default function AnnouncementsAdminTab({
     e.preventDefault();
     if (publicando) return;
 
-    if (!global && !schoolSlug) {
-      onShowToast?.("Sua conta não está ligada a uma escola, então só é possível publicar comunicado global.", "error");
+    const destinoSlug = global ? null : escolaEscolhida || schoolSlug || null;
+    if (!global && !destinoSlug) {
+      onShowToast?.("Escolha a escola que vai receber o comunicado.", "error");
       return;
     }
 
@@ -77,7 +105,7 @@ export default function AnnouncementsAdminTab({
       const resultado = await publicarComunicado({
         // O serviço resolve o uuid real da escola a partir do slug. O id do
         // catálogo local é numérico e o Postgres recusaria na coluna uuid.
-        schoolSlug: global ? null : schoolSlug,
+        schoolSlug: destinoSlug,
         title: titulo,
         body: corpo,
         category: categoria,
@@ -90,12 +118,12 @@ export default function AnnouncementsAdminTab({
         return;
       }
       if (resultado.comunicado) {
-        onShowToast?.(
-          global
-            ? "Comunicado publicado para todas as escolas."
-            : "Comunicado publicado.",
-          "success"
-        );
+        const nomeDestino = global
+          ? "toda a rede"
+          : escolas.find((e) => e.slug === destinoSlug)?.nome ||
+            schoolName ||
+            "a escola escolhida";
+        onShowToast?.(`Comunicado publicado para ${nomeDestino}.`, "success");
         setTitulo("");
         setCorpo("");
         await recarregar();
@@ -113,30 +141,66 @@ export default function AnnouncementsAdminTab({
           <h3 className="font-bold text-sm">Publicar comunicado</h3>
         </div>
 
-        {podePublicarGlobal && (
-          <div className="flex items-center gap-2 mb-3 p-2 rounded-xl bg-slate-50 dark:bg-black/20">
+        {/*
+          Escolha do destino. Duas decisões antigas eram impossíveis aqui:
+          avisar UMA escola específica, e fazer isso sendo o proprietário.
+          Antes o botão "escola" publicava sempre na escola do próprio usuário.
+        */}
+        <div className="space-y-2 mb-3">
+          <div className="flex items-center gap-2 p-2 rounded-xl bg-slate-50 dark:bg-black/20">
             <button
               type="button"
-              onClick={() => setGlobal(false)}
+              onClick={() => setDestino("escola")}
               className={`flex-1 px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 !global ? "bg-white dark:bg-brand-card-dark shadow-xs" : "text-slate-500"
               }`}
             >
               <School size={13} />
-              {schoolName || "Só a escola"}
+              Uma escola
             </button>
-            <button
-              type="button"
-              onClick={() => setGlobal(true)}
-              className={`flex-1 px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                global ? "bg-emerald-800 text-white shadow-xs" : "text-slate-500"
-              }`}
-            >
-              <Globe size={13} />
-              Toda a rede
-            </button>
+            {podePublicarGlobal && (
+              <button
+                type="button"
+                onClick={() => setDestino("rede")}
+                className={`flex-1 px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                  global ? "bg-emerald-800 text-white shadow-xs" : "text-slate-500"
+                }`}
+              >
+                <Globe size={13} />
+                Toda a rede
+              </button>
+            )}
           </div>
-        )}
+
+          {!global && (
+            <label className="block">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                Escola que vai receber
+              </span>
+              <select
+                value={escolaEscolhida}
+                onChange={(e) => setEscolaEscolhida(e.target.value)}
+                className="mt-1 w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              >
+                {/*
+                  A lista só traz escolas que existem no banco. O catálogo
+                  local tem 6 escolas, mas só 1 está cadastrada — publicar nas
+                  outras daria "escola não encontrada" no servidor.
+                */}
+                {escolas.length === 0 && (
+                  <option value={schoolSlug || ""}>
+                    {schoolName || "Nenhuma escola cadastrada"}
+                  </option>
+                )}
+                {escolas.map((e) => (
+                  <option key={e.slug} value={e.slug}>
+                    {e.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
 
         <form onSubmit={publicar} className="space-y-3">
           <input

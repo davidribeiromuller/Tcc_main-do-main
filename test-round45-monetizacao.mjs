@@ -379,7 +379,10 @@ console.log("\n10c. Funções Deno compilam (sintaxe/imports resolvidos)");
     try {
       execSync(
         `npx esbuild supabase/functions/${fn}/index.ts --format=esm --bundle ` +
-          `--external:jsr:* --external:node:* --outfile=/tmp/r45-${fn}.js`,
+          // `npm:` passou a ser o especificador usado pelas funções (o `jsr:`
+          // não resolve no runtime deste projeto) — sem externalizar, o esbuild
+          // tentaria baixar o pacote e falharia.
+          `--external:npm:* --external:jsr:* --external:node:* --outfile=/tmp/r45-${fn}.js`,
         { stdio: "pipe" }
       );
       ok2 = true;
