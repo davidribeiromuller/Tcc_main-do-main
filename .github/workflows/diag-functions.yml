@@ -6,26 +6,23 @@ jobs:
   diag:
     runs-on: ubuntu-latest
     steps:
-      - name: Chamadas reais as funcoes
+      - name: Sondar funcoes e reportar como anotacoes
         env:
           BASE: https://jaoheenjltzzglfncgfq.supabase.co/functions/v1
           ANON: sb_publishable_bpCOfPvR2p5aVpbDMOsCqw_D-E0TlcL
           ORIGIN: https://davidribeiromuller.github.io
         run: |
-          echo "===== 1 GET public com apikey ====="
-          curl -sS -i -m 30 "$BASE/announcements-api/public?school=helena-wysocki" -H "apikey: $ANON" -H "Origin: $ORIGIN" | head -30 || echo FALHOU
-          echo
-          echo "===== 2 GET public SEM apikey ====="
-          curl -sS -i -m 30 "$BASE/announcements-api/public?school=helena-wysocki" -H "Origin: $ORIGIN" | head -20 || echo FALHOU
-          echo
-          echo "===== 3 PREFLIGHT publicar ====="
-          curl -sS -i -m 30 -X OPTIONS "$BASE/announcements-api/publicar" -H "Origin: $ORIGIN" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: authorization,apikey,content-type" | head -25 || echo FALHOU
-          echo
-          echo "===== 4 PREFLIGHT billing ====="
-          curl -sS -i -m 30 -X OPTIONS "$BASE/billing-api/owner/overview" -H "Origin: $ORIGIN" -H "Access-Control-Request-Method: GET" -H "Access-Control-Request-Headers: authorization,apikey,content-type" | head -25 || echo FALHOU
-          echo
-          echo "===== 5 POST publicar sem JWT ====="
-          curl -sS -i -m 30 -X POST "$BASE/announcements-api/publicar" -H "apikey: $ANON" -H "Origin: $ORIGIN" -H "Content-Type: application/json" -d '{"title":"diag","body":"diag","global":true}' | head -25 || echo FALHOU
-          echo
-          echo "===== 6 billing diagnostico ====="
-          curl -sS -i -m 30 "$BASE/billing-api/public/diagnostico" -H "apikey: $ANON" -H "Origin: $ORIGIN" | head -25 || echo FALHOU
+          probe() {
+            LABEL="$1"; shift
+            OUT=$(curl -sS -m 25 -o /tmp/body -w '%{http_code}' "$@" 2>/tmp/err) || OUT="000"
+            BODY=$(head -c 180 /tmp/body | tr '\n' ' ')
+            CTRL=$(grep -i '^access-control-allow' /tmp/body 2>/dev/null | head -1)
+            echo "::notice title=$LABEL::status=$OUT | body=$BODY"
+          }
+          probe "A_public_com_apikey" "$BASE/announcements-api/public?school=helena-wysocki" -H "apikey: $ANON" -H "Origin: $ORIGIN"
+          probe "B_public_sem_apikey" "$BASE/announcements-api/public?school=helena-wysocki" -H "Origin: $ORIGIN"
+          probe "C_preflight_publicar" -X OPTIONS "$BASE/announcements-api/publicar" -H "Origin: $ORIGIN" -H "Access-Control-Request-Method: POST" -H "Access-Control-Request-Headers: authorization,apikey,content-type"
+          probe "D_preflight_billing" -X OPTIONS "$BASE/billing-api/owner/overview" -H "Origin: $ORIGIN" -H "Access-Control-Request-Method: GET" -H "Access-Control-Request-Headers: authorization,apikey,content-type"
+          probe "E_post_publicar_sem_jwt" -X POST "$BASE/announcements-api/publicar" -H "apikey: $ANON" -H "Origin: $ORIGIN" -H "Content-Type: application/json" -d '{"title":"diag","body":"diag","global":true}'
+          probe "F_billing_diagnostico" "$BASE/billing-api/public/diagnostico" -H "apikey: $ANON" -H "Origin: $ORIGIN"
+          probe "G_public_com_jwt_apikey_e_origin" "$BASE/announcements-api/public" -H "apikey: $ANON" -H "Origin: $ORIGIN" -H "Authorization: Bearer $ANON"
