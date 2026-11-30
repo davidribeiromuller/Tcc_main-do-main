@@ -17,7 +17,5 @@ jobs:
             BODY=$(head -c 240 /tmp/body | tr '\n' ' ')
             echo "::notice title=$LABEL::status=$OUT | $BODY"
           }
-          probe "P1_public_com_apikey" "$BASE/announcements-api/public?school=helena-wysocki" -H "apikey: $ANON"
-          probe "P2_public_sem_jwt_sem_apikey" "$BASE/announcements-api/public"
-          probe "P3_post_sem_jwt" -X POST "$BASE/announcements-api/publicar" -H "apikey: $ANON" -H "Content-Type: application/json" -d '{"title":"diag","body":"diag","global":true}'
-          probe "P4_billing_diag" "$BASE/billing-api/public/diagnostico" -H "apikey: $ANON"
+          probe "Q1_diag_db_completo" "$BASE/diag-db" -H "apikey: $ANON"
+          probe "Q2_announcements_v2" "$BASE/announcements-api/public" -H "apikey: $ANON"
