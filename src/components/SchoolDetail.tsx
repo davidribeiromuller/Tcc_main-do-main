@@ -1,7 +1,11 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { SchoolProfile, SchoolNewsItem, SchoolEventItem } from "../lib/schoolsData";
 import { mergeNews, saveNews } from "../lib/schoolNewsStore.ts";
-import { paraSchoolNews, publicarComunicado } from "../lib/announcementsService.ts";
+import {
+  fetchComunicados,
+  paraSchoolNews,
+  publicarComunicado,
+} from "../lib/announcementsService.ts";
 import { User } from "../types";
 import {
   ArrowLeft,
@@ -37,6 +41,53 @@ export const SchoolDetail: React.FC<SchoolDetailProps> = ({
   onSchoolUpdate
 }) => {
   const [activeTab, setActiveTab] = useState<"overview" | "news" | "events">("overview");
+  /**
+   * Comunicados vindos do BANCO.
+   *
+   * Antes esta tela lia só `school.news`, que é a lista estática do catálogo
+   * mais o que ficou no `localStorage` do aparelho. Resultado: publicar pelo
+   * painel (que grava em `school_announcements`) não aparecia aqui — a página
+   * da escola parecia vazia mesmo com o comunicado publicado.
+   *
+   * O que é gravado continua sendo o banco; esta lista é a leitura dele.
+   */
+  const [comunicadosDoBanco, setComunicadosDoBanco] = useState<SchoolNewsItem[]>([]);
+
+  useEffect(() => {
+    let cancelado = false;
+    void (async () => {
+      const { comunicados, error } = await fetchComunicados({
+        schoolSlug: school.slug,
+        incluirGlobais: true,
+      });
+      if (cancelado) return;
+      if (error) {
+        console.warn("[SchoolDetail] Comunicados:", error);
+        return;
+      }
+      setComunicadosDoBanco(paraSchoolNews(comunicados));
+    })();
+    return () => {
+      cancelado = true;
+    };
+  }, [school.slug]);
+
+  /**
+   * Junta banco + catálogo + rascunhos locais, sem repetir o mesmo comunicado
+   * (o banco é a fonte; o resto é legado e pode conter o mesmo título).
+   */
+  const comunicadosVisiveis = React.useMemo(() => {
+    const vistos = new Set<string>();
+    const lista: SchoolNewsItem[] = [];
+    for (const item of [...comunicadosDoBanco, ...(school.news || [])]) {
+      const chave = `${item.title}|${item.date}`;
+      if (vistos.has(chave)) continue;
+      vistos.add(chave);
+      lista.push(item);
+    }
+    return lista;
+  }, [comunicadosDoBanco, school.news]);
+
   const [participatedEvents, setParticipatedEvents] = useState<Record<string, boolean>>({});
   const [participatingLoading, setParticipatingLoading] = useState<string | null>(null);
 
@@ -131,6 +182,13 @@ export const SchoolDetail: React.FC<SchoolDetailProps> = ({
         setNewsDescription("");
         setShowNewsModal(false);
         setActiveTab("news");
+        // Relê do banco: o comunicado recém-publicado já está lá e passa a
+        // aparecer também para quem abrir a página em outro aparelho.
+        const { comunicados } = await fetchComunicados({
+          schoolSlug: school.slug,
+          incluirGlobais: true,
+        });
+        setComunicadosDoBanco(paraSchoolNews(comunicados));
         alert("Comunicado publicado! Ele já está visível para todos os aparelhos.");
         return;
       }
@@ -331,7 +389,7 @@ export const SchoolDetail: React.FC<SchoolDetailProps> = ({
           }`}
         >
           <Sparkles className="w-4 h-4" />
-          Mural & Avisos ({school.news.length})
+          Mural & Avisos ({comunicadosVisiveis.length})
         </button>
 
         <button
@@ -437,12 +495,12 @@ export const SchoolDetail: React.FC<SchoolDetailProps> = ({
             </div>
           )}
 
-          {school.news.length === 0 ? (
+          {comunicadosVisiveis.length === 0 ? (
             <div className="text-center py-12 bg-white/70 rounded-2xl border border-emerald-200">
               <p className="text-sm text-gray-500">Nenhum comunicado publicado para esta escola no momento.</p>
             </div>
           ) : (
-            school.news.map((item) => (
+            comunicadosVisiveis.map((item) => (
               <div
                 key={item.id}
                 className="bg-white/90 border border-emerald-200/80 rounded-2xl p-5 shadow-sm hover:border-emerald-400 transition"

@@ -175,3 +175,88 @@ export async function auditar(
     console.warn("[billing] auditoria falhou (operação segue):", e);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Controle de acesso por tipo de conta
+// ---------------------------------------------------------------------------
+
+/** Domínio institucional: acesso liberado, sem plano. */
+export const DOMINIO_INSTITUCIONAL = "@escola.pr.gov.br";
+
+/**
+ * `true` quando o e-mail termina exatamente em `@escola.pr.gov.br`.
+ *
+ * `endsWith`, nunca `includes`: `escola.pr.gov.br@gmail.com` não é
+ * institucional. Comparação em minúsculas porque o provedor devolve o e-mail
+ * como o usuário digitou.
+ */
+export function ehEmailInstitucional(email: string | null | undefined): boolean {
+  const alvo = (email || "").trim().toLowerCase();
+  if (!alvo.endsWith(DOMINIO_INSTITUCIONAL)) return false;
+  const local = alvo.slice(0, alvo.length - DOMINIO_INSTITUCIONAL.length);
+  return local.length > 0 && !local.includes("@");
+}
+
+/**
+ * A conta pode usar as áreas internas?
+ *
+ * Regra idêntica à do cliente (`src/lib/accountAccess.ts`), repetida aqui de
+ * propósito: o servidor não pode depender de uma decisão tomada no navegador.
+ *
+ * - institucional → liberada, sem consultar assinatura;
+ * - administrativo (cargo existente) → liberado, sem exigir plano;
+ * - demais → precisa de assinatura `active` com período vigente ou `trialing`
+ *   dentro do prazo. `past_due`, `canceled` e `expired` NÃO liberam.
+ */
+export async function contaPodeEscrever(
+  admin: SupabaseClient,
+  usuario: { id: string; email: string },
+  agora: Date = new Date()
+): Promise<{ liberado: boolean; motivo: string | null }> {
+  if (ehEmailInstitucional(usuario.email)) return { liberado: true, motivo: null };
+
+  // Administração mantém exatamente as permissões que já tinha.
+  const { data: ficha } = await admin
+    .from("users")
+    .select("id, role, is_admin")
+    .or(`uid.eq.${usuario.id},email.eq.${usuario.email}`)
+    .maybeSingle();
+
+  if (ficha?.is_admin === true) return { liberado: true, motivo: null };
+  const papel = String(ficha?.role || "").toLowerCase();
+  if (papel === "adm chefe" || papel === "funcionário adm" || papel === "funcionario adm") {
+    return { liberado: true, motivo: null };
+  }
+
+  if (!ficha?.id) return { liberado: false, motivo: "Não encontramos sua ficha de usuário." };
+
+  const { data: assinatura } = await admin
+    .from("user_subscriptions")
+    .select("status, current_period_end, trial_ends_at, created_at")
+    .eq("user_id", ficha.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const dentro = (iso: string | null | undefined) => {
+    if (!iso) return false;
+    const limite = new Date(iso);
+    return !Number.isNaN(limite.getTime()) && agora <= limite;
+  };
+
+  if (assinatura?.status === "active" && dentro(assinatura.current_period_end)) {
+    return { liberado: true, motivo: null };
+  }
+  if (
+    assinatura?.status === "trialing" &&
+    dentro(assinatura.trial_ends_at ?? assinatura.current_period_end)
+  ) {
+    return { liberado: true, motivo: null };
+  }
+
+  return {
+    liberado: false,
+    motivo:
+      "Sua conta é pessoal e não tem assinatura ativa confirmada. Escolha um plano para publicar no eloEscola.",
+  };
+}
