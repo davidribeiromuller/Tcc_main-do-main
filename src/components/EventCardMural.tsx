@@ -133,6 +133,22 @@ export interface EventCardMuralProps {
    * (painel, card mais largo).
    */
   layoutFaixa?: "duplo" | "unico";
+  /**
+   * Autoria exibida no card — "quem adicionou o evento, com qual conta e
+   * quando".
+   *
+   * Rodada 57: o painel passa este valor **somente para o Chefe
+   * Administrador**. A prop é opcional e, quando ausente, o card não renderiza
+   * nenhum bloco de autoria: o mural do aluno e a visão do Funcionário ADM
+   * continuam exatamente como estavam.
+   */
+  autoria?: {
+    nome: string | null;
+    conta: string | null;
+    criadoEm: string | null;
+    /** Ressalva sobre a origem do nome (ver `notaDaOrigem`). */
+    nota?: string | null;
+  } | null;
   className?: string;
   /** Aceito explicitamente para o TypeScript não reclamar do `key` do map. */
   key?: React.Key;
@@ -149,6 +165,7 @@ export default function EventCardMural({
   seuEvento = false,
   rotuloVer = "Ver",
   layoutFaixa = "unico",
+  autoria = null,
   className = "",
 }: EventCardMuralProps) {
   const { origem, organizador } = faixaDeMetadados(event);
@@ -275,6 +292,37 @@ export default function EventCardMural({
             <span className="truncate" title={`Org: ${organizador}`}>
               Org: {organizador}
             </span>
+          </div>
+        )}
+
+        {/*
+          Autoria (rodada 57) — SÓ aparece quando o pai passa a prop, e o único
+          pai que passa é o painel, na sessão do Chefe Administrador.
+
+          O bloco é visualmente separado da faixa de metadados de propósito:
+          "Org:" é quem organiza o evento (campo da escola), autoria é quem
+          digitou o registro no sistema. Misturar os dois era o que fazia o
+          painel mostrar "Diretoria Escolar" para tudo.
+        */}
+        {autoria && (
+          <div className="mt-0.5 rounded-lg px-2 py-1.5 border bg-amber-50 border-amber-200 text-amber-900 dark:bg-amber-950/30 dark:border-amber-900/50 dark:text-amber-200">
+            <p className="text-[9px] font-bold uppercase tracking-wide opacity-80">
+              Adicionado por
+            </p>
+            <p className="text-[11px] font-bold truncate" title={autoria.nome || undefined}>
+              {autoria.nome || "Autor não registrado"}
+            </p>
+            {autoria.conta && (
+              <p className="text-[10px] font-mono truncate" title={autoria.conta}>
+                {autoria.conta}
+              </p>
+            )}
+            <p className="text-[10px] mt-0.5">
+              {autoria.criadoEm ? `Em ${autoria.criadoEm}` : "Data não registrada"}
+            </p>
+            {autoria.nota && (
+              <p className="text-[9px] mt-0.5 opacity-90 leading-snug">{autoria.nota}</p>
+            )}
           </div>
         )}
 

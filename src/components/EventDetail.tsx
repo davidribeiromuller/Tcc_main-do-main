@@ -67,6 +67,20 @@ interface EventDetailProps {
   onUserCoordsChange?: (coords: { lat: number; lng: number }) => void;
   userCoords?: { lat: number; lng: number } | null;
   onShowToast?: (message: string, type?: "error" | "warning" | "success" | "info") => void;
+  /**
+   * Autoria do evento — "quem adicionou, com qual conta e quando".
+   *
+   * Rodada 57. O `App` passa este valor **somente quando quem está olhando é o
+   * Chefe Administrador**; para qualquer outra pessoa a prop é `null` e o bloco
+   * não existe no DOM. A decisão de quem vê fica no chamador, num lugar só,
+   * em vez de repetir a regra dentro do detalhe.
+   */
+  autoria?: {
+    nome: string | null;
+    conta: string | null;
+    criadoEm: string | null;
+    nota?: string | null;
+  } | null;
 }
 
 // Fallback school coordinates (Colégio Estadual Helena Wysocki)
@@ -177,6 +191,7 @@ export default function EventDetail({
   onUserCoordsChange,
   userCoords: propUserCoords,
   onShowToast,
+  autoria = null,
 }: EventDetailProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -918,6 +933,44 @@ export default function EventDetail({
             </button>
           </div>
         </div>
+
+        {/*
+          Autoria (rodada 57) — só o Chefe Administrador recebe esta prop.
+          Diz QUEM adicionou, com qual CONTA e QUANDO, em qualquer evento:
+          inclusive os publicados por outro administrador.
+        */}
+        {autoria && (
+          <div className="rounded-2xl border border-amber-300/70 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/25 p-3.5">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+              Registro de autoria
+            </p>
+            <dl className="mt-1.5 grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-1 text-xs">
+              <div className="min-w-0">
+                <dt className="text-[10px] text-amber-700 dark:text-amber-400">Adicionado por</dt>
+                <dd className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                  {autoria.nome || "Autor não registrado"}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[10px] text-amber-700 dark:text-amber-400">Conta</dt>
+                <dd className="font-mono text-[11px] text-slate-700 dark:text-slate-300 break-all">
+                  {autoria.conta || "—"}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[10px] text-amber-700 dark:text-amber-400">Quando</dt>
+                <dd className="text-slate-700 dark:text-slate-300">
+                  {autoria.criadoEm || "data não registrada"}
+                </dd>
+              </div>
+            </dl>
+            {autoria.nota && (
+              <p className="mt-1.5 text-[10px] leading-snug text-amber-800 dark:text-amber-300">
+                {autoria.nota}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Requirements checklists */}
         <div>
