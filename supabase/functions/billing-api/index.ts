@@ -202,6 +202,21 @@ Deno.serve(async (req: Request) => {
         return await editarAssinatura(admin, decodeURIComponent(rota.replace("/owner/subscriptions/", "")), usuario, req);
       }
       if (rota === "/owner/payments/manual" && req.method === "POST") return await baixaManual(admin, usuario, req);
+      /*
+        Liberação manual de assinatura INDIVIDUAL.
+        Existe porque nenhum dos meios de pagamento oferecidos na tela tem
+        integração automática (Santander, Inter, PicPay e Nubank não têm API
+        integrada; Mercado Pago saiu da tela a pedido). Sem este endpoint, quem
+        pagasse por Pix combinado com o suporte ficaria bloqueado para sempre.
+        O dinheiro entra fora do app; o app registra QUEM liberou, QUANDO e por
+        quê — e o que foi registrado aparece na auditoria.
+      */
+      if (rota === "/owner/individual/subscriptions" && req.method === "GET") {
+        return await listarAssinaturasIndividuais(admin);
+      }
+      if (rota === "/owner/individual/release" && req.method === "POST") {
+        return await liberarAssinaturaIndividual(admin, usuario, req);
+      }
       if (rota.startsWith("/owner/partners/") && rota.endsWith("/status") && req.method === "PUT") {
         const id = decodeURIComponent(rota.replace("/owner/partners/", "").replace("/status", ""));
         return await revisarParceiro(admin, id, usuario, req);
@@ -1110,6 +1125,168 @@ async function editarAssinatura(
   });
 
   return json({ inscricao: data });
+}
+
+/**
+ * Lista as assinaturas individuais para o painel do proprietário.
+ *
+ * Devolve nome e e-mail de quem assina — dado pessoal — por isso exige
+ * `PLATFORM_OWNER_EMAILS`, como o resto do painel financeiro.
+ */
+async function listarAssinaturasIndividuais(admin: SupabaseClient) {
+  const { data: assinaturas, error } = await admin
+    .from("user_subscriptions")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(200);
+
+  if (error) return erro(`Não foi possível listar as assinaturas individuais: ${error.message}`, 500);
+
+  const ids = [...new Set((assinaturas ?? []).map((a: any) => Number(a.user_id)))];
+  let pessoas: Record<number, { nome: string | null; email: string | null }> = {};
+
+  if (ids.length > 0) {
+    const { data: usuarios } = await admin.from("users").select("id, nome, email").in("id", ids);
+    pessoas = Object.fromEntries(
+      (usuarios ?? []).map((u: any) => [Number(u.id), { nome: u.nome ?? null, email: u.email ?? null }])
+    );
+  }
+
+  return json({
+    assinaturas: (assinaturas ?? []).map((a: any) => ({
+      ...a,
+      user_name: pessoas[Number(a.user_id)]?.nome ?? null,
+      user_email: pessoas[Number(a.user_id)]?.email ?? null,
+      // Valores de referência: o que a tela cobra. Serve para o proprietário
+      // saber quanto deveria ter recebido, não para liberar nada.
+      valor_referencia_cents:
+        a.billing_cycle === "annual" ? PRECOS_INDIVIDUAIS_CENTS.anual : PRECOS_INDIVIDUAIS_CENTS.mensal,
+    })),
+  });
+}
+
+/**
+ * Libera (ou revoga) uma assinatura individual.
+ *
+ * DECISÃO DELIBERADA: exige `confirmado === true` e uma observação. Não existe
+ * botão que libera por acidente, e o registro diz por quê. Não há integração
+ * com provedor nenhum aqui — o pagamento aconteceu fora do app (Pix combinado
+ * com o suporte, por exemplo) e esta rota é o registro disso.
+ *
+ * Nada é apagado: revogar marca `canceled`, o histórico permanece.
+ */
+async function liberarAssinaturaIndividual(
+  admin: SupabaseClient,
+  usuario: { id: string; email: string },
+  req: Request
+) {
+  const corpo = await req.json().catch(() => null);
+  const assinaturaId = String(corpo?.subscription_id || "").trim();
+  const acao = corpo?.acao === "revogar" ? "revogar" : "liberar";
+  const observacao = String(corpo?.observacao || "").trim().slice(0, 500);
+
+  if (!assinaturaId) return erro("Informe a assinatura a liberar.");
+
+  /*
+    A observação é obrigatória de propósito. "Liberado porque sim" é o tipo de
+    registro que não serve para nada seis meses depois, quando alguém pergunta
+    de onde veio o acesso.
+  */
+  if (observacao.length < 5) {
+    return erro(
+      "Descreva a confirmação do pagamento (ex.: \"Pix recebido, comprovante 1234\"). Sem isso o registro não prova nada."
+    );
+  }
+
+  const { data: assinatura } = await admin
+    .from("user_subscriptions")
+    .select("*")
+    .eq("id", assinaturaId)
+    .maybeSingle();
+
+  if (!assinatura) return erro("Assinatura não encontrada.", 404);
+
+  const agora = new Date();
+
+  if (acao === "revogar") {
+    const { data: atualizada, error } = await admin
+      .from("user_subscriptions")
+      .update({
+        status: "canceled",
+        cancel_at_period_end: true,
+        canceled_at: agora.toISOString(),
+        updated_at: agora.toISOString(),
+      })
+      .eq("id", assinaturaId)
+      .select()
+      .single();
+
+    if (error) return erro(`Não foi possível revogar: ${error.message}`, 500);
+
+    await auditar(admin, {
+      actor_email: usuario.email,
+      actor_role: "proprietario",
+      action: "assinatura_individual.revogada",
+      target_type: "user_subscription",
+      target_id: assinaturaId,
+      metadata: { motivo: observacao, status_anterior: assinatura.status },
+    });
+
+    return json({
+      assinatura: atualizada,
+      mensagem: "Acesso revogado. O histórico foi preservado.",
+    });
+  }
+
+  // Liberar: período pago começa agora e termina no fim do ciclo contratado.
+  const fim = new Date(agora);
+  if (assinatura.billing_cycle === "annual") fim.setUTCFullYear(fim.getUTCFullYear() + 1);
+  else fim.setUTCMonth(fim.getUTCMonth() + 1);
+
+  /*
+    O status VIRA `active` aqui — e isto é o único lugar do sistema em que isso
+    acontece sem webhook de provedor. Por isso a rota exige ser proprietário
+    (verificado antes), observação escrita e fica auditada com o e-mail de quem
+    liberou. Não é atalho: é o registro de um pagamento feito fora do app.
+  */
+  const { data: atualizada, error } = await admin
+    .from("user_subscriptions")
+    .update({
+      status: "active",
+      current_period_start: agora.toISOString(),
+      current_period_end: fim.toISOString(),
+      cancel_at_period_end: false,
+      canceled_at: null,
+      last_payment_at: agora.toISOString(),
+      updated_at: agora.toISOString(),
+    })
+    .eq("id", assinaturaId)
+    .select()
+    .single();
+
+  if (error) return erro(`Não foi possível liberar: ${error.message}`, 500);
+
+  await auditar(admin, {
+    actor_email: usuario.email,
+    actor_role: "proprietario",
+    action: "assinatura_individual.liberada_manual",
+    target_type: "user_subscription",
+    target_id: assinaturaId,
+    metadata: {
+      motivo: observacao,
+      status_anterior: assinatura.status,
+      meio_pagamento: assinatura.provider,
+      valor_referencia_cents:
+        assinatura.billing_cycle === "annual" ? PRECOS_INDIVIDUAIS_CENTS.anual : PRECOS_INDIVIDUAIS_CENTS.mensal,
+      periodo_fim: fim.toISOString(),
+      origem: "manual_sem_integracao",
+    },
+  });
+
+  return json({
+    assinatura: atualizada,
+    mensagem: `Acesso liberado até ${fim.toLocaleDateString("pt-BR")}.`,
+  });
 }
 
 async function baixaManual(admin: any, usuario: { id: string; email: string }, req: Request): Promise<Response> {

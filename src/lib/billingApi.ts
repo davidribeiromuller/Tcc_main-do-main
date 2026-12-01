@@ -385,3 +385,44 @@ export function submitDemoLead(entrada: {
     publico: true,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Assinaturas individuais — liberação manual registrada (rodada 54)
+// ---------------------------------------------------------------------------
+
+export interface AssinaturaIndividualPainel {
+  id: string;
+  user_id: number;
+  user_name: string | null;
+  user_email: string | null;
+  plan_id: string;
+  status: "trialing" | "active" | "past_due" | "canceled" | "expired";
+  billing_cycle: "monthly" | "annual";
+  current_period_end: string | null;
+  provider: string;
+  last_payment_at: string | null;
+  created_at: string;
+  valor_referencia_cents: number;
+}
+
+export function fetchIndividualSubscriptions() {
+  return request<{ assinaturas: AssinaturaIndividualPainel[] }>("/owner/individual/subscriptions");
+}
+
+/**
+ * Libera ou revoga uma assinatura individual.
+ *
+ * `observacao` é obrigatória no servidor: é o que transforma o clique em
+ * registro verificável (quem liberou, quando, por quê). Sem integração de
+ * pagamento, essa observação é a única prova de que o dinheiro entrou.
+ */
+export function releaseIndividualSubscription(entrada: {
+  subscription_id: string;
+  acao: "liberar" | "revogar";
+  observacao: string;
+}) {
+  return request<{ assinatura: unknown; mensagem: string }>("/owner/individual/release", {
+    method: "POST",
+    body: entrada,
+  });
+}

@@ -2622,3 +2622,33 @@ Resumo (detalhe em `docs/PAGAMENTOS.md`):
 
 Nada foi simulado: nenhuma transação falsa, nenhuma assinatura marcada como paga
 à mão, nenhuma credencial inventada.
+
+### 40.9 Rodada 54 — liberação manual registrada
+
+Sem integração automática de nenhum meio de pagamento, quem pagasse por Pix
+combinado no suporte ficaria bloqueado para sempre — ou alguém editaria o banco
+à mão, sem rastro. Foi criado o caminho mínimo honesto:
+
+| Peça | Onde |
+| --- | --- |
+| Listar assinaturas individuais | `billing-api` → `GET /owner/individual/subscriptions` |
+| Liberar / revogar com registro | `billing-api` → `POST /owner/individual/release` |
+| Tela | `MasterPanel.tsx` → aba **Individuais** |
+
+**Regras de segurança do endpoint** (testadas):
+
+- fica dentro do bloco `/owner/`, que exige `ehProprietario` — não basta estar
+  logado;
+- **observação obrigatória** (≥ 5 caracteres), validada no servidor e não só na
+  tela;
+- liberar grava `active` + `current_period_start/end` no ciclo contratado;
+- revogar grava `canceled` — nada é apagado;
+- tudo vai para `platform_audit_logs` com e-mail do proprietário, horário,
+  motivo, status anterior, meio escolhido e valor de referência.
+
+**O que isso não é:** não é integração bancária, não confirma pagamento sozinho
+e não recebe dinheiro. É o registro de um pagamento feito **fora** do app. Quem
+libera atesta o recebimento — e o app guarda quem atestou.
+
+`test-round53` foi de 72 para **87 verificações** cobrindo esses pontos.
+Bateria completa: **32 suítes, 0 falhas**. `tsc` e `build` limpos.

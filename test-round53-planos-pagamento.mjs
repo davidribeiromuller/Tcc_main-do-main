@@ -263,6 +263,54 @@ checar(
 }
 
 // ---------------------------------------------------------------------------
+// 6c. Liberação manual registrada (rodada 54)
+// ---------------------------------------------------------------------------
+console.log("\n── 6c. Pagamento fora do app, liberação registrada ────────");
+
+{
+  const bloco = billing.slice(
+    billing.indexOf("async function liberarAssinaturaIndividual"),
+    billing.indexOf("async function baixaManual")
+  );
+  checar("o endpoint exige observação escrita", /observacao\.length < 5/.test(bloco));
+  checar("a liberação grava status active", /status: "active"/.test(bloco));
+  checar("grava o fim do período conforme o ciclo", /billing_cycle === "annual"/.test(bloco) && /setUTCMonth/.test(bloco));
+  checar("registra quem liberou (auditoria)", /actor_email: usuario\.email/.test(bloco));
+  checar("registra por que liberou", /motivo: observacao/.test(bloco));
+  checar("registra o status anterior", /status_anterior: assinatura\.status/.test(bloco));
+  checar("marca a origem como manual", /origem: "manual_sem_integracao"/.test(bloco));
+  checar("revogar não apaga nada (vira canceled)", /status: "canceled"/.test(bloco));
+  {
+    // O bloco /owner/ inteiro é protegido por ehProprietario antes de qualquer
+    // rota interna. As duas rotas novas ficam dentro dele.
+    const blocoOwner = billing.slice(
+      billing.indexOf('if (rota.startsWith("/owner/"))'),
+      billing.indexOf('if (rota.startsWith("/owner/"))') + 700
+    );
+    checar(
+      "a rota exige proprietário, não qualquer usuário logado",
+      /ehProprietario\(usuario\.email\)/.test(blocoOwner)
+    );
+    checar(
+      "as rotas de liberação ficam dentro do bloco do proprietário",
+      blocoOwner.includes("/owner/individual/release") ||
+        billing.indexOf('"/owner/individual/release"') >
+          billing.indexOf('if (rota.startsWith("/owner/"))') &&
+          billing.indexOf('"/owner/individual/release"') < billing.indexOf('if (rota.startsWith("/owner/"))') + 2000
+    );
+  }
+  checar("existe listagem para o painel", /async function listarAssinaturasIndividuais/.test(billing));
+}
+
+{
+  const painel = ler("./src/components/MasterPanel.tsx");
+  checar("o painel tem a aba Individuais", /id: "individuais"/.test(painel));
+  checar("o botão de liberar fica bloqueado sem observação", /observacao\.trim\(\)\.length < 5/.test(painel));
+  checar("existe aviso de que não há confirmação automática", /Nenhum meio de pagamento da tela tem confirmação automática/.test(painel));
+  checar("revogar existe ao lado de liberar", /Revogar acesso/.test(painel));
+}
+
+// ---------------------------------------------------------------------------
 // 7. Preservação do que já existia
 // ---------------------------------------------------------------------------
 console.log("\n── 7. Nada foi refeito de propósito ─────────────────────");

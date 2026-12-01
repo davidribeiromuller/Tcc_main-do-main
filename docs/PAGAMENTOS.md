@@ -99,6 +99,38 @@ lento.
 período vence e `expired` depois da tolerância. Sem cron, uma assinatura
 `active` só sai desse estado quando alguém roda a rotina na mão.
 
+## 3.5 O caminho que existe HOJE: liberação manual registrada
+
+Como nenhum meio de pagamento tem confirmação automática, o fluxo real é:
+
+1. A pessoa escolhe o plano, escolhe a instituição e clica em continuar.
+2. A assinatura é registrada como `past_due` — **sem acesso**.
+3. O pagamento é combinado fora do app (Pix com o suporte,
+   `+55 41 995119914`).
+4. O proprietário abre **`/master/monetizacao` → aba Individuais** e clica em
+   "Liberar / revogar".
+5. Ele **precisa escrever a observação** do comprovante (mínimo 5 caracteres).
+   Sem isso o botão fica desabilitado — e o servidor também recusa.
+6. O servidor grava `status = 'active'`, o fim do período conforme o ciclo
+   (mensal = +1 mês, anual = +12 meses) e uma entrada em
+   `platform_audit_logs` com: e-mail de quem liberou, horário, observação,
+   status anterior, meio escolhido e valor de referência.
+
+**Revogar** não apaga nada: vira `canceled`, o histórico permanece.
+
+### Por que a observação é obrigatória
+
+Sem integração, a observação é a **única prova** de que o dinheiro entrou.
+"Liberado porque sim" não responde nada seis meses depois, quando alguém
+pergunta por que aquela conta tem acesso pago.
+
+### O que isso NÃO é
+
+Não é pagamento automático, não é integração bancária e não confirma nada
+sozinho. É o registro de um pagamento que aconteceu **fora** do app. A regra
+"nunca liberar sem pagamento" continua valendo: quem libera atesta o
+recebimento.
+
 ## 4. Por que não existe mais "teste grátis de 30 dias" para pessoa física
 
 Até a rodada 52, `POST /me/subscription/start` gravava `trialing` por 30 dias.
