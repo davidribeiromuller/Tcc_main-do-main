@@ -235,6 +235,26 @@ export default function PlansAndPricing({ onNavigate, onAbrirIA }: PlansAndPrici
       </div>
 
       <div className="max-w-6xl mx-auto w-full px-5 sm:px-6 py-8">
+        {/*
+          Volta ao dashboard.
+          -------------------
+          Esta tela é acessada por URL (`/planos`), por redirecionamento da
+          guarda de rotas e pelo toast — três caminhos em que a barra de
+          navegação de baixo do celular não aparece (ela só existe nas abas
+          principais). Sem este botão, a única saída era o "voltar" do
+          navegador. Fica no topo, alinhado à esquerda, no mesmo lugar em que
+          as outras telas internas colocam a seta.
+        */}
+        <button
+          type="button"
+          onClick={() => onNavigate("feed")}
+          className="mb-5 inline-flex items-center gap-1.5 px-3 py-2 -ml-1 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 active:scale-95 transition-all cursor-pointer"
+          aria-label="Voltar ao dashboard"
+        >
+          <ArrowLeft size={16} />
+          <span>Voltar ao dashboard</span>
+        </button>
+
         {/* Apresentação */}
         <div className="text-center max-w-2xl mx-auto mb-8">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-primary/10 text-brand-primary text-xs font-semibold mb-4">

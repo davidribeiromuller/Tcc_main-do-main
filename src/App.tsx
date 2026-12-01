@@ -2324,7 +2324,32 @@ export default function App() {
         )}
 
         {/* LOGGED IN & GUEST NAVIGATION SHELLS */}
-        {["feed", "schools", "schoolDetail", "calendar", "admin", "settings", "contact", "eventDetail", "map"].includes(activeScreen) && (
+        {/*
+          RODADA 55 — a causa da "tela vazia".
+
+          Esta condição decide se o miolo do app é montado. Ela listava só as
+          telas escolares: `plans`, `ia`, `subscription`, `masterFinance` e
+          `schoolPortal` ficavam DE FORA. Só que os ramos `activeScreen ===
+          "plans"` (e os outros quatro) estão DENTRO deste bloco, nas linhas
+          seguintes — dentro de um `AnimatePresence` que nunca era montado.
+
+          Resultado: ao navegar para `/planos`, a guarda trocava a tela para
+          `plans`, nada era renderizado (fundo vazio) e o aviso laranja
+          aparecia, porque o toast é renderizado fora deste bloco. Era o
+          mesmo sintoma relatado duas vezes, e a correção anterior (rodada 53)
+          não podia resolver: ela arrumou o conteúdo de uma tela que o App
+          nunca chegava a montar.
+
+          A lista abaixo agora é a mesma dos ramos que existem no
+          `AnimatePresence`. Se um ramo novo for criado sem entrar aqui, o
+          teste `test-round55-telas-comerciais.mjs` falha.
+        */}
+        {[
+          "feed", "schools", "schoolDetail", "calendar", "admin", "settings",
+          "contact", "eventDetail", "map",
+          /* Telas comerciais e institucionais (rodada 45/53) */
+          "plans", "ia", "subscription", "masterFinance", "schoolPortal",
+        ].includes(activeScreen) && (
           <div className="w-full min-h-[100dvh] flex flex-col">
             {/* Impersonation Return Banner */}
             {impersonatorAdmin && (
@@ -2779,6 +2804,14 @@ export default function App() {
         telaAnterior={telaAnterior}
         podeVerDashboard={Boolean(currentUser) && canAccessAdminPanel(currentUser)}
         naIntroducao={activeScreen === "welcome"}
+        /*
+          Rodada 55 — telas comerciais não têm barra de navegação inferior.
+          Nelas o botão vale para qualquer pessoa logada (o destino é o mural).
+        */
+        telaLivre={
+          Boolean(currentUser) &&
+          ["plans", "ia", "subscription", "masterFinance"].includes(activeScreen)
+        }
         onVoltar={() => {
           const destino = destinoDoBotaoVoltar({
             telaAnterior,
