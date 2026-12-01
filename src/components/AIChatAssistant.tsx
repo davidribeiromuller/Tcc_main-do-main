@@ -42,6 +42,15 @@ interface AIChatAssistantProps {
    * trocar tema, navegar ou abrir o cadastro — o componente degrada bem.
    */
   contextoAcoes?: ContextoAcoes;
+  /**
+   * Contador que pede a abertura do chat.
+   *
+   * A página de planos usa isto no botão "Acessar IA gratuitamente": quem chega
+   * bloqueado não tem como adivinhar que o chat mora no botão flutuante do
+   * canto. Incrementar o valor abre o assistente; o valor 0 é o estado inicial
+   * (fechado), então a primeira renderização não abre nada sozinha.
+   */
+  pedidoAbrir?: number;
 }
 
 /**
@@ -60,8 +69,19 @@ export default function AIChatAssistant({
   contextoAcoes,
   eventos,
   nomeUsuario,
+  pedidoAbrir = 0,
 }: AIChatAssistantProps = {}) {
   const [isOpen, setIsOpen] = useState(false);
+
+  /*
+    Abertura pedida por outra tela (ex.: botão da IA na página de planos).
+    Dependência no contador, não em `isOpen`: se já estava aberto, continua
+    aberto; se estava fechado, abre. Não há verificação de plano aqui — a IA é
+    gratuita para toda conta autenticada.
+  */
+  useEffect(() => {
+    if (pedidoAbrir > 0) setIsOpen(true);
+  }, [pedidoAbrir]);
   const [messages, setMessages] = useState<Message[]>([
     {
       id: "welcome",

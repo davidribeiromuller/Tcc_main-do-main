@@ -27,6 +27,13 @@ export const TELAS_CONHECIDAS = [
     rotas das telas escolares: nenhum roteador novo, nenhuma dependência nova.
   */
   "plans", "subscription", "masterFinance",
+  /*
+    Rodada 53 — a IA ganhou URL própria porque é gratuita para todos. Antes
+    ela só existia como botão flutuante; quem chegava bloqueado não tinha
+    como descobrir isso. A tela `ia` não é uma segunda IA: ela abre o mesmo
+    `AIChatAssistant`.
+  */
+  "ia",
 ] as const;
 
 export type Tela = (typeof TELAS_CONHECIDAS)[number];
@@ -57,6 +64,10 @@ const ROTAS: Record<string, string> = {
   "/assinatura": "subscription",
   "/subscription": "subscription",
   "/master/monetizacao": "masterFinance",
+  // IA gratuita (rodada 53) — sem exigência de plano.
+  "/ia": "ia",
+  "/assistente": "ia",
+  "/ai": "ia",
 };
 
 /** Rota canônica de cada tela (o inverso do mapa acima). */
@@ -76,6 +87,7 @@ export const ROTAS_POR_TELA: Record<string, string> = {
   plans: "/planos",
   subscription: "/assinatura",
   masterFinance: "/master/monetizacao",
+  ia: "/ia",
 };
 
 /**
@@ -139,6 +151,11 @@ export function resolverTelaInicial(params: {
       para quem ainda não tem conta.
     */
     if ((daRota === "subscription" || daRota === "masterFinance") && !params.logado) return "welcome";
+    /*
+      `/ia` exige apenas estar logado — nunca assinatura. Conta pessoal sem
+      plano entra aqui, e é justamente o caso que o pedido quer atender.
+    */
+    if (daRota === "ia" && !params.logado) return "welcome";
     return daRota;
   }
 

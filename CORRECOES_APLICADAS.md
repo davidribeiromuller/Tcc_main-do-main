@@ -2470,3 +2470,149 @@ os crons de `billing-lifecycle`. Nada disso foi simulado.
 Também pendentes de rodadas anteriores, sem mudança: verificação por código de
 e-mail (UI), crons de expiração de comunicado, e o workflow de diagnóstico já
 removido do repositório.
+
+---
+
+## 40. Rodada 53 — tela de planos, IA gratuita e formas de pagamento
+
+### 40.1 A tela `/plans` vazia
+
+**Sintoma:** fundo da página e uma notificação laranja. Nenhum plano, nenhum
+preço, nenhum botão de contratação.
+
+**Causa.** A página inteira era condicional a `fetchPlansCatalog()`:
+
+```tsx
+{!carregando && erro && <aviso laranja/>}
+{!carregando && catalogo && <todos os cards/>}
+```
+
+Uma única consulta ao banco (`plans` + `plan_addons` + `schools`) decidia se a
+página existia. Se ela falhasse — rede, RLS, projeto trocado —, sobrava o aviso.
+Não era CSS, não era rota, não era autenticação: era a página não ter conteúdo
+próprio.
+
+**Correção, sem remover o aviso.** A oferta de pessoa física passou a vir de
+constantes locais (`src/lib/individualPlans.ts`), que não dependem de rede. O
+catálogo institucional continua vindo do banco e a falha dele virou um aviso
+*dentro* de uma página completa: informa que os planos institucionais não
+carregaram, e que os individuais e a IA seguem valendo.
+
+Prova: `test-round53` renderiza o componente no servidor **sem banco** e exige
+os três planos no HTML. Se a página voltar a depender de dados remotos para
+existir, o teste reprova.
+
+### 40.2 Três ofertas
+
+| Oferta | Preço | Ação |
+| --- | --- | --- |
+| IA Gratuita | R$ 0,00 | ACESSAR IA GRATUITAMENTE |
+| Mensal | R$ 9,90/mês | ASSINAR PLANO MENSAL |
+| Anual | R$ 99,90/ano | ASSINAR PLANO ANUAL |
+
+**Preços em um só lugar:** `PRECOS_INDIVIDUAIS_CENTS`, em
+`src/lib/individualPlans.ts`. Card, etapa de pagamento e resumo leem daí. O
+servidor repete os mesmos números de propósito — o valor cobrado não pode
+depender do que o navegador mandou, e o teste reprova se divergirem.
+
+**Os planos institucionais não foram substituídos.** Continuam em `public.plans`
+(Comunidade R$ 149, Escola R$ 299, Rede R$ 699), na sua seção, com o que já
+existia: ciclo mensal/anual, adicionais, fundadoras, taxa de implantação. A
+oferta individual é nova porque cobrar R$ 149/mês de uma pessoa física seria
+erro grosseiro.
+
+### 40.3 IA gratuita — visual e permissão
+
+| Caminho | Como entra |
+| --- | --- |
+| Botão na tela de planos | `onAbrirIA` → abre o `AIChatAssistant` existente |
+| Card "IA Gratuita" | mesmo botão |
+| Botão flutuante em qualquer tela | como sempre foi |
+| URL `/ia` (e `/assistente`, `/ai`) | tela própria, liberada na guarda |
+
+A IA **não** ganhou segunda implementação: a rota `/ia` monta uma tela curta que
+pede ao mesmo componente que se abra. O componente recebeu uma prop
+`pedidoAbrir` (contador), cujo efeito é apenas `setIsOpen(true)` — sem consulta
+de assinatura.
+
+`"ia"` foi incluída em `TELAS_LIVRES` na guarda de rotas. Isso é necessário e
+suficiente: aquela lista é o único lugar que decide "pode entrar nesta tela".
+Fora dela, o botão "Acessar IA gratuitamente" entraria em laço com a tela de
+planos.
+
+### 40.4 Formas de pagamento
+
+Etapa nova, na mesma página (não há segunda tela de planos): título **ESCOLHA
+SUA FORMA DE PAGAMENTO**, cinco opções com selo na cor de cada instituição —
+Santander, Mercado Pago, Banco Inter, PicPay, Nubank — e o botão **CONTINUAR
+PARA PAGAMENTO**.
+
+O resumo mostra plano escolhido e preço juntos, para não haver dúvida de qual
+valor está sendo contratado. Os selos usam iniciais e cor da marca: baixar
+logotipo de terceiro para o repositório é problema de licença, e desenhar
+arquivo de marca à mão seria pior.
+
+**Escolher a instituição não paga nada.** A tela diz isso em texto, e o servidor
+garante: a assinatura nasce `past_due`.
+
+### 40.5 Dois defeitos encontrados no caminho
+
+**a) Um clique dava 30 dias grátis.** `iniciarAssinaturaIndividual` gravava
+`trialing` por 30 dias, e a regra da rodada 52 libera `trialing` dentro do
+prazo. Ou seja: "assinar" sem pagar dava o app completo. Agora nasce
+`past_due`, que não libera. O teste de 30 dias continua para **instituições**,
+onde faz sentido.
+
+**b) Quem pagasse continuaria bloqueado.** O gate do cliente lia
+`user_subscriptions` direto pelo navegador — tabela com RLS ligada e zero
+policies. A leitura volta vazia, então até uma assinatura `active` seria lida
+como "sem assinatura". Na rodada 52 isso não aparecia porque não havia
+assinatura real. Corrigido consultando a Edge Function (`/me/subscription`),
+com a leitura direta como reserva. **Nenhuma policy foi afrouxada** — o
+caminho certo é o servidor, não abrir a tabela.
+
+Também corrigido: o insert usava uma coluna `metadata` que não existe em
+`user_subscriptions` (conferido no banco). O detalhe comercial vai para
+`platform_audit_logs`; `provider` guarda a instituição escolhida;
+`cancel_at_period_end` (NOT NULL) passou a ser gravado.
+
+### 40.6 Banco
+
+**Nenhuma alteração de schema ou de dados.** Conferido antes de escrever
+código: `plans` tem 3 linhas públicas e ativas; policies `plans_public_read` e
+`plan_addons_public_read` existem; `user_subscriptions` tem RLS ligada com zero
+policies e **não** tem coluna `metadata`; a tabela está vazia (nenhum dado de
+teste a limpar).
+
+### 40.7 Verificação
+
+| Suíte | Resultado |
+| --- | --- |
+| `test-round53-planos-pagamento.mjs` (nova) | **71 ok** |
+| `test-round52-controle-acesso.mjs` | 68 ok |
+| `test-round50-cadastro-comunicado.mjs` | 35 ok |
+| `test-round46-comunicados-cancelamento.mjs` | 79 ok |
+| `test-round45-monetizacao.mjs` | 91 ok |
+| `test-round43-mural-desktop.mjs` | 10 ok |
+| **Bateria completa** | **32 suítes, 0 falhas** |
+| `tsc --noEmit` · `npm run build` | limpos |
+
+> Nota de processo: as suítes antigas rodam com `npx tsx`, não com `node`.
+> Rodar com `node` dá `ERR_UNKNOWN_FILE_EXTENSION` em 14 delas — era erro de
+> comando, não de código.
+
+### 40.8 O que depende de configuração externa
+
+Resumo (detalhe em `docs/PAGAMENTOS.md`):
+
+- `MERCADOPAGO_ACCESS_TOKEN` **ausente** → sem link de pagamento, sem Pix, sem
+  boleto, sem cartão. A tela informa isso.
+- `MERCADOPAGO_WEBHOOK_SECRET` **ausente** → webhook não valida assinatura, e é
+  por ele que a assinatura vira `active`.
+- Santander, Inter, PicPay e Nubank **não têm API integrada** neste projeto. São
+  opções de escolha do usuário; a cobrança precisaria ser combinada manualmente
+  até existir integração.
+- Cron do `billing-lifecycle` não agendado.
+
+Nada foi simulado: nenhuma transação falsa, nenhuma assinatura marcada como paga
+à mão, nenhuma credencial inventada.

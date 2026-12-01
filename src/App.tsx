@@ -31,7 +31,7 @@ import type { ContextoAcoes, CamposEvento } from "./lib/voiceActions.ts";
 import { ARAUCARIA_SCHOOLS, SchoolProfile } from "./lib/schoolsData.ts";
 import { carregarEscolas } from "./lib/schoolProfilesService.ts";
 import { motion, AnimatePresence } from "motion/react";
-import { CheckCircle, AlertCircle, CheckCircle2, Info, X } from "lucide-react";
+import { CheckCircle, AlertCircle, CheckCircle2, Info, X, Sparkles, Bot } from "lucide-react";
 import logoImg from "./assets/images/logo.jpg";
 import { resilientFetch, setupNetworkAutoRecovery, safeAppReload, safeParseJsonResponse } from "./lib/apiResilience.ts";
 import { fetchJsonApi } from "./lib/staticHosting.ts";
@@ -101,6 +101,13 @@ export default function App() {
     return "julio-szymanski";
   });
   const [schoolsList, setSchoolsList] = useState<SchoolProfile[]>(ARAUCARIA_SCHOOLS);
+
+  /*
+    Pedido de abertura do Assistente Elo vindo de outra tela (hoje, a página
+    de planos). O `AIChatAssistant` guarda o próprio `isOpen`; em vez de expor
+    refs, quem chama incrementa este contador e o chat reabre.
+  */
+  const [pedidoAbrirIA, setPedidoAbrirIA] = useState(0);
 
   const [activeScreen, setActiveScreen] = useState<string>(() => {
     if (resetTokenParam) return "recovery";
@@ -358,6 +365,13 @@ export default function App() {
       "schools",
       "schoolDetail",
       "contact",
+      /*
+        A IA é exceção permanente à exigência de assinatura. Está aqui porque
+        esta lista é o único lugar que decide "pode entrar nesta tela" — deixar
+        de fora faria o botão "Acessar IA gratuitamente" cair em laço com a
+        tela de planos.
+      */
+      "ia",
     ];
     if (TELAS_LIVRES.includes(activeScreen)) return;
 
@@ -2532,7 +2546,52 @@ export default function App() {
                     exit={{ opacity: 0, y: -10 }}
                     className="app-screen"
                   >
-                    <PlansAndPricing onNavigate={navigateTo} />
+                    <PlansAndPricing onNavigate={navigateTo} onAbrirIA={() => setPedidoAbrirIA((n) => n + 1)} />
+                  </motion.div>
+                )}
+
+                {/*
+                  Rodada 53 — rota /ia. Não é uma segunda IA: esta tela pede
+                  ao mesmo `AIChatAssistant` que já existe que se abra, e mostra
+                  o contexto de que a IA é gratuita. Se a pessoa fechar o chat,
+                  continua aqui com a explicação e o botão de reabrir.
+                */}
+                {activeScreen === "ia" && (
+                  <motion.div
+                    key="ia-tab"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -10 }}
+                    className="app-screen"
+                  >
+                    <div className="max-w-3xl mx-auto w-full px-5 sm:px-6 py-8">
+                      <div className="rounded-2xl border border-emerald-300/70 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/30 p-6 text-center">
+                        <div className="inline-flex w-12 h-12 rounded-2xl bg-emerald-600 text-white items-center justify-center mb-3">
+                          <Sparkles size={22} />
+                        </div>
+                        <h1 className="text-xl sm:text-2xl font-bold text-emerald-900 dark:text-emerald-200">
+                          Assistente Elo — gratuito
+                        </h1>
+                        <p className="text-sm text-emerald-800 dark:text-emerald-300 mt-2 max-w-lg mx-auto">
+                          A inteligência artificial do eloEscola não exige plano nem assinatura.
+                          Este acesso vale para qualquer conta autenticada.
+                        </p>
+                        <button
+                          onClick={() => setPedidoAbrirIA((n) => n + 1)}
+                          className="mt-5 px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm cursor-pointer inline-flex items-center gap-2"
+                        >
+                          <Bot size={16} /> ABRIR O ASSISTENTE
+                        </button>
+                        <div className="mt-4">
+                          <button
+                            onClick={() => navigateTo("plans")}
+                            className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 underline cursor-pointer"
+                          >
+                            Ver planos das outras funcionalidades
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </motion.div>
                 )}
 
@@ -2737,6 +2796,7 @@ export default function App() {
         contextoAcoes={contextoAcoes}
         eventos={events}
         nomeUsuario={currentUser?.nome}
+        pedidoAbrir={pedidoAbrirIA}
       />
 
     </div>
