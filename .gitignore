@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# artefato gerado pelo teste-round53 (renderização em Node)
+smoke-render-tmp.cjs

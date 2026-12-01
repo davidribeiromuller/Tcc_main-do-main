@@ -8,6 +8,7 @@
  * nenhuma tabela paralela.
  */
 import { getSupabaseClient, isSupabaseConfigured } from "./supabase.ts";
+import { fetchMySubscription } from "./billingApi.ts";
 import {
   assinaturaLiberaAcesso,
   classificarConta,
@@ -23,12 +24,24 @@ export interface SituacaoAcesso {
 }
 
 /**
- * Lê a assinatura individual de uma pessoa (pelo `users.id` numérico).
+ * Lê a assinatura individual de uma pessoa.
  *
- * A tabela tem RLS fechada para anon/authenticated — a leitura pelo navegador
- * falha por desenho. Nesse caso devolvemos `null` e `error`, e quem decide
- * trata como "sem assinatura" (nunca como liberado). É por isso que a
- * confirmação de verdade acontece no servidor, na `billing-api`.
+ * POR QUE PEDE AO SERVIDOR PRIMEIRO
+ * ---------------------------------
+ * `user_subscriptions` tem RLS ligada e NENHUMA policy (é de propósito: a
+ * chave publicável está no bundle, então escrita liberada ali seria qualquer
+ * visitante se promovendo a pagante). A consequência colateral é que leitura
+ * direta pelo navegador também volta vazia — inclusive para quem PAGOU.
+ *
+ * Na rodada 52 isso não aparecia porque não havia nenhuma assinatura real.
+ * Na rodada 53, com o fluxo de contratação, virou bloqueio de quem paga: a
+ * pessoa pagaria e continuaria vendo a tela de planos. A correção é consultar
+ * pela Edge Function `billing-api` (`/me/subscription`), que roda com a chave
+ * de serviço e confere o JWT — mesmo caminho que a tela de assinatura já usa.
+ *
+ * Ordem: servidor primeiro; leitura direta como reserva (funciona se um dia a
+ * policy self-read existir). Se as duas falharem, trata como "sem assinatura"
+ * — nunca como liberado.
  */
 export async function buscarAssinaturaDoUsuario(
   userId: number | null | undefined
@@ -38,6 +51,30 @@ export async function buscarAssinaturaDoUsuario(
   }
   if (!userId) return { assinatura: null, error: null };
 
+  // 1. Caminho confiável: servidor com chave de serviço.
+  try {
+    const { ok, data, error } = await fetchMySubscription();
+    if (ok && data) {
+      const linha = (data as any)?.assinatura;
+      if (!linha) return { assinatura: null, error: null };
+      return {
+        assinatura: {
+          status: linha.status,
+          currentPeriodEnd: linha.current_period_end ?? null,
+          trialEndsAt: linha.trial_ends_at ?? null,
+        },
+        error: null,
+      };
+    }
+    // 401 = login local (sem JWT do Supabase). Cai para a leitura direta.
+    if (error && !/login|autentic/i.test(error)) {
+      return { assinatura: null, error };
+    }
+  } catch {
+    /* segue para a leitura direta */
+  }
+
+  // 2. Reserva: leitura direta (só funciona se houver policy de auto-leitura).
   try {
     const { data, error } = await getSupabaseClient()
       .from("user_subscriptions")

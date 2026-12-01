@@ -40,6 +40,9 @@ import {
   Save,
   Building2,
   FileText,
+  UserRound,
+  Unlock,
+  Lock,
 } from "lucide-react";
 import {
   fetchOwnerOverview,
@@ -47,6 +50,9 @@ import {
   updateSubscription,
   registerManualPayment,
   updatePartnerStatus,
+  fetchIndividualSubscriptions,
+  releaseIndividualSubscription,
+  type AssinaturaIndividualPainel,
   type OwnerOverview,
   type OwnerPlan,
 } from "../lib/billingApi.ts";
@@ -61,6 +67,13 @@ const ABAS = [
   { id: "instituicoes", rotulo: "Instituições", icone: Building2 },
   { id: "planos", rotulo: "Planos", icone: Settings2 },
   { id: "cobrancas", rotulo: "Cobranças", icone: Receipt },
+  /*
+    Rodada 54 — assinaturas de pessoa física. Separada de "Cobranças" porque
+    são coisas diferentes: ali são escolas com `payment_transactions`; aqui são
+    pessoas, cuja cobrança acontece FORA do app (Pix combinado no suporte) e
+    exige liberação registrada.
+  */
+  { id: "individuais", rotulo: "Individuais", icone: UserRound },
   { id: "parceiros", rotulo: "Parceiros", icone: Handshake },
   { id: "auditoria", rotulo: "Auditoria", icone: ClipboardList },
 ] as const;
@@ -288,6 +301,13 @@ export default function MasterPanel({ onNavigate }: MasterPanelProps) {
                   setMensagem(ok ? { tipo: "ok", texto: "Pagamento registrado." } : { tipo: "erro", texto: error || "Falha." });
                   if (ok) carregar();
                 }}
+              />
+            )}
+
+            {aba === "individuais" && (
+              <Individuais
+                onMensagem={setMensagem}
+                onAtualizar={carregar}
               />
             )}
 
@@ -638,6 +658,212 @@ function Cobrancas({
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Aba "Individuais" — liberação manual registrada (rodada 54)
+// ---------------------------------------------------------------------------
+
+const ROTULO_STATUS: Record<string, string> = {
+  trialing: "Em teste",
+  active: "Ativo",
+  past_due: "Aguardando pagamento",
+  canceled: "Cancelado",
+  expired: "Expirado",
+};
+
+const COR_STATUS: Record<string, string> = {
+  active: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
+  past_due: "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
+  trialing: "bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300",
+  canceled: "bg-slate-200 text-slate-700 dark:bg-white/10 dark:text-slate-300",
+  expired: "bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300",
+};
+
+/**
+ * Mostra quem pediu assinatura e permite liberar/revogar com registro.
+ *
+ * POR QUE EXISTE
+ * --------------
+ * Nenhum dos meios de pagamento da tela tem integração automática. Sem esta
+ * aba, uma pessoa que pagasse por Pix combinado no suporte ficaria bloqueada
+ * para sempre — ou alguém editaria o banco à mão, sem deixar rastro.
+ *
+ * A observação é obrigatória: é ela que transforma "cliquei em liberar" em
+ * registro verificável. O e-mail de quem liberou e o horário ficam na
+ * auditoria automaticamente (gravados pelo servidor, não pela tela).
+ */
+function Individuais({
+  onMensagem,
+  onAtualizar,
+}: {
+  onMensagem: (m: { tipo: "ok" | "erro"; texto: string }) => void;
+  onAtualizar: () => void;
+}) {
+  const [assinaturas, setAssinaturas] = useState<AssinaturaIndividualPainel[]>([]);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
+  /** Assinatura com o formulário de liberação aberto. */
+  const [abertaId, setAbertaId] = useState<string | null>(null);
+  const [observacao, setObservacao] = useState("");
+  const [enviando, setEnviando] = useState(false);
+
+  const carregar = async () => {
+    setCarregando(true);
+    const { ok, data, error } = await fetchIndividualSubscriptions();
+    setCarregando(false);
+    if (!ok) {
+      setErro(error || "Não foi possível carregar as assinaturas individuais.");
+      return;
+    }
+    setErro(null);
+    setAssinaturas(data?.assinaturas ?? []);
+  };
+
+  useEffect(() => {
+    void carregar();
+  }, []);
+
+  const agir = async (id: string, acao: "liberar" | "revogar") => {
+    setEnviando(true);
+    const { ok, error } = await releaseIndividualSubscription({
+      subscription_id: id,
+      acao,
+      observacao,
+    });
+    setEnviando(false);
+
+    if (!ok) {
+      onMensagem({ tipo: "erro", texto: error || "Falha ao registrar." });
+      return;
+    }
+
+    onMensagem({
+      tipo: "ok",
+      texto:
+        acao === "liberar"
+          ? "Acesso liberado e registrado na auditoria."
+          : "Acesso revogado. O histórico foi preservado.",
+    });
+    setAbertaId(null);
+    setObservacao("");
+    await carregar();
+    onAtualizar();
+  };
+
+  if (carregando) {
+    return (
+      <div className="flex items-center gap-2 text-xs text-slate-500 py-6">
+        <Loader2 className="animate-spin" size={15} /> Carregando assinaturas individuais…
+      </div>
+    );
+  }
+
+  if (erro) {
+    return (
+      <div className="rounded-xl border border-amber-300/60 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 p-4 flex gap-2 text-xs">
+        <AlertCircle className="text-amber-600 shrink-0" size={16} />
+        <span>{erro}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {/* Explicação honesta do que esta aba é — e do que ela não é. */}
+      <div className="rounded-xl border border-brand-primary/20 bg-brand-primary/5 dark:bg-brand-primary/10 p-4">
+        <p className="text-sm font-bold flex items-center gap-2">
+          <UserRound size={15} className="text-brand-primary" />
+          Assinaturas de pessoa física
+        </p>
+        <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+          Nenhum meio de pagamento da tela tem confirmação automática hoje. O pagamento acontece
+          fora do app (Pix combinado com o suporte) e a liberação é registrada aqui, com o seu
+          e-mail e a observação do comprovante. Sem essa observação não é possível liberar — é ela
+          que responde "quem liberou e por quê" seis meses depois.
+        </p>
+      </div>
+
+      {assinaturas.length === 0 && (
+        <p className="text-xs text-slate-500 dark:text-slate-400 rounded-xl border border-brand-primary/15 p-4">
+          Nenhuma assinatura individual registrada até agora.
+        </p>
+      )}
+
+      {assinaturas.map((a) => {
+        const aberta = abertaId === a.id;
+        return (
+          <div key={a.id} className="rounded-xl border border-brand-primary/15 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-semibold text-sm truncate">{a.user_name || "Sem nome"}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{a.user_email || "—"}</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  {a.billing_cycle === "annual" ? "Anual" : "Mensal"} ·{" "}
+                  {formatBRL(a.valor_referencia_cents)} · meio: {a.provider} · vence{" "}
+                  {dataCurta(a.current_period_end)}
+                </p>
+              </div>
+              <span
+                className={`text-[10px] font-bold px-2 py-1 rounded-full shrink-0 ${
+                  COR_STATUS[a.status] || "bg-slate-100 text-slate-700"
+                }`}
+              >
+                {ROTULO_STATUS[a.status] || a.status}
+              </span>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                onClick={() => {
+                  setAbertaId(aberta ? null : a.id);
+                  setObservacao("");
+                }}
+                className="px-3 py-2 rounded-lg bg-brand-primary text-white text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+              >
+                <Unlock size={13} /> {aberta ? "Fechar" : "Liberar / revogar"}
+              </button>
+            </div>
+
+            {aberta && (
+              <div className="mt-3 border-t border-brand-primary/10 pt-3">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Observação do pagamento (obrigatória)
+                </label>
+                <textarea
+                  value={observacao}
+                  onChange={(e) => setObservacao(e.target.value)}
+                  rows={2}
+                  placeholder="Ex.: Pix recebido em 11/11/2026, comprovante 8842, valor R$ 9,90"
+                  className="w-full px-3 py-2 rounded-lg border border-brand-primary/20 bg-white dark:bg-slate-900 text-xs outline-none focus:border-brand-primary"
+                />
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+                  Mínimo de 5 caracteres. Vai para a auditoria junto com seu e-mail e o horário.
+                </p>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <button
+                    onClick={() => agir(a.id, "liberar")}
+                    disabled={enviando || observacao.trim().length < 5}
+                    className="px-3 py-2 rounded-lg bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5"
+                  >
+                    {enviando ? <Loader2 size={13} className="animate-spin" /> : <Unlock size={13} />}
+                    Confirmar pagamento e liberar
+                  </button>
+                  <button
+                    onClick={() => agir(a.id, "revogar")}
+                    disabled={enviando || observacao.trim().length < 5}
+                    className="px-3 py-2 rounded-lg border border-red-300 text-red-700 dark:text-red-300 text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5"
+                  >
+                    <Lock size={13} /> Revogar acesso
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
