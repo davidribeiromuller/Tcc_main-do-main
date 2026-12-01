@@ -2305,3 +2305,168 @@ cadastro; o esbuild precisa externalizar `npm:`). **30 suítes, 0 falhas**,
 > Nota de processo: commits de diagnóstico chegaram a ser enviados para a
 > branch e depois reescritos. Foi usado `--force-with-lease` **na branch**;
 > o `main` nunca recebe force-push.
+
+---
+
+## 39. Rodada 52 — o comunicado que não aparecia e o controle de acesso
+
+### 39.1 O comunicado publicado não aparecia na página da escola
+
+**Sintoma relatado:** publicado no painel, escolhida a escola, e nada na página
+dela.
+
+**Não era RLS, nem publicação, nem expiração.** Conferido no banco:
+
+| Verificação | Resultado |
+| --- | --- |
+| Linha em `school_announcements` | existe (`title = "teste"`, `status = published`) |
+| `school_slug` / `school_id` | `helena-wysocki` / `e0841435-c13e-40cb-9529-27dfb340094c` |
+| `created_at` / `expires_at` | 2026-12-01 / 2026-12-03 (vigente) |
+| Policy `announcements_public_read` | `status = 'published' AND (expires_at IS NULL OR expires_at > now())` |
+
+O registro estava certo e a leitura era permitida. **O problema era o
+`SchoolDetail.tsx`: ele renderizava só `school.news`** — o catálogo estático em
+`schoolsData.ts` mais o que estava no `localStorage` daquele aparelho. A tela
+nunca consultava `school_announcements`. Ou seja: o comunicado era gravado
+corretamente e simplesmente não era lido por ninguém. É o mesmo tipo de falha
+da rodada 37, agora do lado da leitura.
+
+**Correção.** `SchoolDetail` passou a buscar no banco:
+
+- `useEffect` disparado por `school.slug`, chamando
+  `fetchComunicados({ schoolSlug, incluirGlobais: true })`;
+- `comunicadosVisiveis` = banco + catálogo estático, deduplicado por
+  `título|data` — o comunicado do banco tem precedência, o catálogo preenche o
+  que é conteúdo de exemplo;
+- contador, lista e estado vazio usam a lista combinada;
+- após publicar, a lista é relida (antes, a pessoa publicava e não via o
+  próprio comunicado).
+
+Comunicado global (`school_id` nulo) continua aparecendo em todas as escolas;
+comunicado de outra escola não aparece.
+
+### 39.2 Controle de acesso por tipo de conta
+
+**Regra, sem exceção:** e-mail terminado em `@escola.pr.gov.br` entra sem
+plano. Qualquer outro e-mail só usa as áreas internas com assinatura ativa e
+pagamento confirmado. Sem isso, vai para a tela de planos.
+
+Nada foi redesenhado, nenhum cadastro novo, nenhuma tabela nova, nenhuma tela
+de planos nova — a existente é reaproveitada.
+
+**Arquivos novos**
+
+| Arquivo | Papel |
+| --- | --- |
+| `src/lib/accountAccess.ts` | Regra pura: domínio, validade da assinatura, classificação |
+| `src/lib/accountAccessService.ts` | Consulta ao banco e resolução do acesso |
+| `test-round52-controle-acesso.mjs` | 68 verificações dos seis cenários |
+
+**Arquivos alterados:** `src/App.tsx` (portão pós-login + guarda de rotas),
+`src/components/AdminPanel.tsx` (filtro por tipo de conta),
+`src/components/SchoolDetail.tsx` (§39.1),
+`supabase/functions/_shared/db.ts` e
+`supabase/functions/announcements-api/index.ts` (validação no servidor).
+
+**Detalhes do domínio que evitam classificação errada.** A comparação é
+`endsWith`, em minúsculas, exigindo algo antes do `@` e nenhum `@` extra:
+
+| E-mail | Institucional? |
+| --- | --- |
+| `Maria@ESCOLA.PR.GOV.BR` | sim |
+| `escola.pr.gov.br@gmail.com` | **não** |
+| `x@aluno.escola.pr.gov.br` | **não** (é subdomínio) |
+| `x@falsoescola.pr.gov.br.evil.com` | **não** |
+
+**O que libera acesso:** `active` com `current_period_end` no futuro;
+`trialing` dentro do prazo de teste. **O que não libera nunca:** `pending`,
+`in_process`, `past_due`, `canceled`, `expired`, `refunded` — e `active` com
+período vencido. Contratar não é pagar: só o webhook do provedor marca
+`active`.
+
+**Guarda de rotas, não redirect de tela.** A lista `TELAS_LIVRES` contém só o
+que é público ou de onboarding (`splash`, `welcome`, `login`, `register`,
+`codeSent`, `recovery`, `passwordRecovery`, `plans`, `schools`, `schoolDetail`,
+`contact`). Qualquer outra tela com conta pessoal sem assinatura é
+redirecionada para `plans` com `substituir: true`, então o botão "voltar" não
+retorna à tela bloqueada. Administradores e convidados passam direto.
+
+**Servidor.** Bloquear só no cliente seria decorativo — bastaria chamar a Edge
+Function direto. `announcements-api` agora chama `contaPodeEscrever` antes de
+publicar e devolve `403 { precisaAssinatura: true }`. A regra foi repetida em
+`_shared/db.ts` de propósito: o servidor não pode depender de uma decisão
+tomada no navegador. Isso é adicional à checagem de direção da escola que já
+existia — são duas perguntas diferentes: "pode usar o app" e "pode publicar
+nesta escola".
+
+**Administração preservada.** `dispensaPlanoPorSerAdministrativo` retorna
+`true` para `is_admin`, cargo `Adm Chefe` e cargo `Funcionário ADM`. A função
+não concede privilégio nenhum: apenas impede que o portão de assinatura
+derrube quem já era administrador. Estudante e pagante **não** ganham cargo.
+
+**Filtro no painel (aba Funcionários).** Segunda faixa de chips, separada da
+faixa de cargos, com contadores: **Todos**, **Estudantes** (só institucional),
+**Pagantes** (só conta pessoal com assinatura ativa) e **Sem assinatura**. Os
+chips apenas filtram a lista que a tabela já recebia — nenhuma linha, coluna,
+ação, permissão ou estrutura mudou. A categoria é derivada em memória; não é
+gravada em `users`, não é cargo.
+
+Categorias são exclusivas e cobrem todos os registros: `estudante`,
+`pagante`, `sem_assinatura`.
+
+### 39.3 Banco de dados
+
+**Nenhuma alteração de schema nesta rodada.** `user_subscriptions` já existia
+(rodada 51) com RLS ligada e `revoke all` para `anon`/`authenticated`; conferido
+por consulta: `rls_ligada = true`, zero policies. Isso é intencional — o
+navegador não lê a própria assinatura, e por desenho a leitura falha e é
+tratada como "sem assinatura", nunca como liberada. A confirmação de verdade é
+server-side.
+
+Nenhum dado foi excluído, recriado ou substituído. Nenhuma policy de `users`
+ou `school_announcements` foi tocada.
+
+### 39.4 Verificação
+
+| Suíte | Resultado |
+| --- | --- |
+| `test-round52-controle-acesso.mjs` (nova) | **68 ok, 0 falhas** |
+| `test-round50-cadastro-comunicado.mjs` | 35 ok |
+| `test-round46-comunicados-cancelamento.mjs` | 79 ok |
+| `test-round45-monetizacao.mjs` | 91 ok |
+| `test-round43-mural-desktop.mjs` | 10 ok |
+| `tsc --noEmit` | limpo |
+| `npm run build` | ok (só o aviso pré-existente de `import.meta` em cjs) |
+
+A suíte nova transpila `accountAccess.ts` e importa o módulo de verdade, em vez
+de grepar o arquivo — grep passaria mesmo com a lógica invertida. Os seis
+cenários pedidos estão nomeados como no pedido.
+
+### 39.5 O que não foi implementado e depende de pagamento
+
+**Não existe integração de pagamento ativa.** Falta o secret
+`MERCADOPAGO_ACCESS_TOKEN` no projeto Supabase (a sonda
+`/public/diagnostico` da `billing-api` responde
+`faltando: ["MERCADOPAGO_ACCESS_TOKEN"]`). Sem ele:
+
+- **não há checkout** de cartão/Pix/boleto no app;
+- **não há como confirmar pagamento** — nenhum webhook chega, então nenhuma
+  assinatura passa a `active` por pagamento real;
+- o botão de contratação **não libera acesso**, por decisão explícita: clique
+  não é pagamento. Ele cria a intenção de assinatura, e o acesso continua
+  bloqueado até confirmação server-side.
+
+Como consequência prática, hoje **toda conta pessoal é classificada como
+`sem_assinatura`**, exceto se uma linha de `user_subscriptions` for marcada
+`active` com período vigente por outro caminho. Isso é o comportamento correto
+e seguro: preferir bloquear a liberar sem pagamento.
+
+Para fechar o fluxo falta: (1) criar a credencial no Mercado Pago e gravá-la
+como secret; (2) implementar a criação de preferência de pagamento na
+`billing-api`; (3) apontar o webhook da `billing-webhook` para o Mercado Pago e
+garantir que ele grave `status = active` com `current_period_end`; (4) agendar
+os crons de `billing-lifecycle`. Nada disso foi simulado.
+
+Também pendentes de rodadas anteriores, sem mudança: verificação por código de
+e-mail (UI), crons de expiração de comunicado, e o workflow de diagnóstico já
+removido do repositório.

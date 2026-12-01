@@ -57,6 +57,8 @@ import {
   syncOAuthUserDirectInSupabase,
   heartbeatUserDirectInSupabase,
 } from "./lib/usersService.ts";
+import { resolverAcessoDoUsuario } from "./lib/accountAccessService.ts";
+import { dispensaPlanoPorSerAdministrativo } from "./lib/accountAccess.ts";
 import { autenticarContaEscolar } from "./lib/schoolAccountsService.ts";
 import { canAccessAdminPanel, isChefeAdmin } from "./lib/permissions.ts";
 import { saveUsersCache, readUsersCache } from "./lib/userCache.ts";
@@ -323,6 +325,62 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /**
+   * GUARDA DE ROTAS — a trava de verdade no cliente.
+   *
+   * O redirecionamento depois do login não basta: com a sessão já salva, a
+   * pessoa pode digitar /admin ou /feed na URL, ou voltar pelo histórico. Este
+   * efeito roda a cada mudança de tela e devolve para os planos quem é conta
+   * pessoal sem assinatura vigente.
+   *
+   * O que NÃO passa por aqui: telas públicas (vitrine, escolas, planos) e
+   * contas administrativas, que já têm autorização pela estrutura existente.
+   *
+   * Isto é barreira de navegação, não de dados: a proteção real está no
+   * servidor — `user_subscriptions` tem RLS fechada e a escrita passa pela
+   * Edge Function, que confere o JWT.
+   */
+  useEffect(() => {
+    if (!currentUser || currentUser.isGuest) return;
+    if (dispensaPlanoPorSerAdministrativo(currentUser)) return;
+
+    // Telas que qualquer pessoa pode ver, com ou sem plano.
+    const TELAS_LIVRES = [
+      "splash",
+      "welcome",
+      "login",
+      "register",
+      "codeSent",
+      "recovery",
+      "passwordRecovery",
+      "plans",
+      "schools",
+      "schoolDetail",
+      "contact",
+    ];
+    if (TELAS_LIVRES.includes(activeScreen)) return;
+
+    let cancelado = false;
+    void (async () => {
+      const acesso = await resolverAcessoDoUsuario(currentUser);
+      if (cancelado || acesso.liberado) return;
+      /*
+        `substituir: true` para o histórico não empilhar a tela bloqueada —
+        senão o botão "voltar" ficaria em laço entre a tela e os planos.
+      */
+      navigateTo("plans", undefined, { substituir: true });
+      showToast(
+        "Sua conta é pessoal: escolha um plano para usar esta área do eloEscola.",
+        "warning"
+      );
+    })();
+
+    return () => {
+      cancelado = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeScreen, currentUser]);
 
   /*
     Botão "voltar" do navegador e do celular (popstate).
@@ -1086,9 +1144,24 @@ export default function App() {
         Agora só redireciona quem ainda está numa tela de entrada — quem já
         está navegando fica onde está.
       */
+      /*
+        Portão de acesso por tipo de conta.
+        -----------------------------------
+        Conta institucional (@escola.pr.gov.br) e conta administrativa passam
+        direto. Conta pessoal sem assinatura vigente vai para a tela de planos
+        que já existe — não para uma nova. A checagem roda depois de
+        sincronizar o usuário, para usar o `id` real do banco.
+
+        A guarda de rotas (efeito separado) repete a checagem a cada troca de
+        tela, para que ninguém entre digitando a URL.
+      */
+      const acesso = await resolverAcessoDoUsuario(synchronizedUser);
+      const precisaDePlano = !acesso.liberado && !dispensaPlanoPorSerAdministrativo(synchronizedUser);
+
       setActiveScreen((atual) => {
         const telasDeEntrada = ["splash", "welcome", "login", "register", "codeSent", "passwordRecovery"];
         const deveRedirecionar = telasDeEntrada.includes(atual);
+        if (precisaDePlano) return "plans";
         // Mantém a tela no sessionStorage coerente com o que está na tela.
         return deveRedirecionar ? "feed" : atual;
       });

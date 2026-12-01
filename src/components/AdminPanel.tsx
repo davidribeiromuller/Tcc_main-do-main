@@ -77,6 +77,8 @@ import FinanceTab from "./FinanceTab";
 import EventCardMural from "./EventCardMural.tsx";
 import { carregarEscolas } from "../lib/schoolProfilesService.ts";
 import { listarConfirmados } from "../lib/rsvpService.ts";
+import { classificarUsuariosParaPainel } from "../lib/accountAccessService.ts";
+import type { CategoriaConta } from "../lib/accountAccess.ts";
 import type { SchoolProfile } from "../lib/schoolsData.ts";
 import {
   listarContasEscolares,
@@ -246,6 +248,15 @@ export default function AdminPanel({
    */
   const [eventViewMode, setEventViewMode] = useState<"table" | "cards">("cards");
   const [filterRole, setFilterRole] = useState<"all" | "aluno" | "funcionario" | "chefe" | "ativos" | "bloqueados">("all");
+  /**
+   * Filtro por TIPO DE CONTA (Estudantes / Pagantes / Sem assinatura).
+   *
+   * É classificação de exibição, não cargo: nada em `users` é alterado. Vem de
+   * `classificarUsuariosParaPainel`, que só olha o domínio do e-mail e a
+   * assinatura vigente em `user_subscriptions`.
+   */
+  const [filtroTipoConta, setFiltroTipoConta] = useState<"todos" | CategoriaConta>("todos");
+  const [categoriaPorUsuario, setCategoriaPorUsuario] = useState<Record<number, CategoriaConta>>({});
   const [userToViewDetails, setUserToViewDetails] = useState<User | null>(null);
   /** Senha visível na ficha do usuário (admin decide revelar). */
   const [showUserPassword, setShowUserPassword] = useState(false);
@@ -515,7 +526,28 @@ export default function AdminPanel({
       return u.ativo === false;
     }
     return true;
+  }).filter((u) => {
+    if (filtroTipoConta === "todos") return true;
+    return categoriaPorUsuario[u.id] === filtroTipoConta;
   });
+
+  /*
+    Classifica a lista inteira para os contadores dos chips. Uma consulta só
+    (não uma por usuário) e só quando a lista realmente muda.
+  */
+  React.useEffect(() => {
+    if (!usersList || usersList.length === 0) return;
+    let cancelado = false;
+    void (async () => {
+      const mapa = await classificarUsuariosParaPainel(
+        usersList.map((u) => ({ id: u.id, email: u.email }))
+      );
+      if (!cancelado) setCategoriaPorUsuario(mapa);
+    })();
+    return () => {
+      cancelado = true;
+    };
+  }, [usersList]);
 
   const activeUsers = filteredUsers.filter((u) => u.ativo !== false);
   const blockedUsers = filteredUsers.filter((u) => u.ativo === false);
@@ -1516,6 +1548,62 @@ export default function AdminPanel({
                       <span
                         className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
                           isSelected ? "bg-black/20 text-white dark:text-slate-900" : "bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-400"
+                        }`}
+                      >
+                        {chip.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/*
+                Segunda faixa: TIPO DE CONTA.
+                Separada da faixa de cima de propósito — aquela responde "qual é
+                o cargo", esta responde "como essa pessoa acessa o app". Misturar
+                as duas faria "Alunos" (cargo) parecer o mesmo que "Estudantes"
+                (domínio institucional), e não são.
+              */}
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-x-snap py-1.5 px-2 mt-1.5 rounded-xl bg-white/60 dark:bg-brand-card-dark/60 border border-slate-200/80 dark:border-white/10 w-full text-xs">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 shrink-0 pl-1 pr-1.5 flex items-center gap-1 border-r border-slate-200 dark:border-white/10">
+                  <Users size={11} /> Tipo de conta
+                </span>
+                {[
+                  { id: "todos", label: "Todos", count: usersList.length },
+                  {
+                    id: "estudante",
+                    label: "Estudantes",
+                    // Só e-mail institucional — mesma regra do acesso.
+                    count: usersList.filter((u) => categoriaPorUsuario[u.id] === "estudante").length,
+                  },
+                  {
+                    id: "pagante",
+                    label: "Pagantes",
+                    // Só conta pessoal COM assinatura vigente confirmada.
+                    count: usersList.filter((u) => categoriaPorUsuario[u.id] === "pagante").length,
+                  },
+                  {
+                    id: "sem_assinatura",
+                    label: "Sem assinatura",
+                    count: usersList.filter((u) => categoriaPorUsuario[u.id] === "sem_assinatura").length,
+                  },
+                ].map((chip) => {
+                  const isSelected = filtroTipoConta === chip.id;
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      onClick={() => setFiltroTipoConta(chip.id as any)}
+                      className={`px-3 py-2 sm:py-1.5 rounded-full shrink-0 font-medium transition-colors text-xs flex items-center gap-1.5 cursor-pointer ${
+                        isSelected
+                          ? "bg-brand-primary text-white font-bold shadow-2xs"
+                          : "bg-white dark:bg-brand-card-dark text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5"
+                      }`}
+                    >
+                      <span>{chip.label}</span>
+                      <span
+                        className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                          isSelected ? "bg-black/20 text-white" : "bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-slate-400"
                         }`}
                       >
                         {chip.count}

@@ -31,6 +31,7 @@ import {
   resolverUsuario,
   instituicaoDoUsuario,
   ehProprietario,
+  contaPodeEscrever,
   auditar,
   json,
   erro,
@@ -150,6 +151,20 @@ Deno.serve(async (req: Request) => {
   // Publicar
   // -------------------------------------------------------------------------
   if (caminho === "/publicar" && req.method === "POST") {
+    /*
+      Portão de escrita no SERVIDOR.
+      Institucional e administração passam; conta pessoal precisa de assinatura
+      ativa confirmada. Isto não substitui a checagem de direção da escola que
+      existe mais abaixo — são duas condições diferentes: "pode usar o app" e
+      "pode publicar NESTA escola".
+    */
+    const acesso = await contaPodeEscrever(admin, usuario);
+    if (!acesso.liberado) {
+      return erro(acesso.motivo || "Assinatura necessária para publicar.", 403, {
+        precisaAssinatura: true,
+      });
+    }
+
     const corpo = await req.json().catch(() => null);
     if (!corpo) return erro("Dados do comunicado não foram recebidos.");
 
