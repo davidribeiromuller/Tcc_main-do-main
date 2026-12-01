@@ -12,6 +12,13 @@ interface BackToDashboardButtonProps {
   podeVerDashboard: boolean;
   /** Se a tela atual É a introdução (rótulo muda). */
   naIntroducao: boolean;
+  /**
+   * Tela interna sem navegação própria (planos, IA, assinatura).
+   *
+   * Diferente de `naIntroducao`: aqui qualquer pessoa logada precisa de uma
+   * saída, não só quem tem painel administrativo.
+   */
+  telaLivre?: boolean;
   /** Executa a navegação de volta. */
   onVoltar: () => void;
 }
@@ -33,14 +40,25 @@ interface BackToDashboardButtonProps {
  * conectado com acesso administrativo; visitante não vê nada). Fica
  * `fixed`, acima da barra inferior do mobile e longe do assistente, que ocupa
  * o canto inferior direito.
+ *
+ * ## Rodada 55 — telas sem saída
+ *
+ * O botão só existia na introdução. As telas comerciais (`/planos`, `/ia`,
+ * `/assinatura`) são montadas sem `BottomNav`, então no celular não havia
+ * nenhum caminho de volta além do "voltar" do navegador — foi o que o usuário
+ * pediu ("adicione uma opção para voltar para o dashboard também"). Agora a
+ * prop `telaLivre` libera o botão para quem está logado, mesmo sem acesso
+ * administrativo: nessas telas o destino é o mural, que todo mundo vê.
  */
 export default function BackToDashboardButton({
   telaAnterior,
   podeVerDashboard,
   naIntroducao,
+  telaLivre = false,
   onVoltar,
 }: BackToDashboardButtonProps) {
-  if (!naIntroducao || !podeVerDashboard) return null;
+  if (!naIntroducao && !telaLivre) return null;
+  if (!telaLivre && !podeVerDashboard) return null;
 
   // Rótulo honesto: se veio do painel, diz "dashboard"; senão, o mural.
   const veioDoDashboard = telaAnterior === "admin";

@@ -2652,3 +2652,140 @@ libera atesta o recebimento — e o app guarda quem atestou.
 
 `test-round53` foi de 72 para **87 verificações** cobrindo esses pontos.
 Bateria completa: **32 suítes, 0 falhas**. `tsc` e `build` limpos.
+
+---
+
+## 41. Rodada 55 — a tela vazia de verdade, e a saída das telas comerciais
+
+### 41.1 O erro estava na montagem, não no conteúdo
+
+O sintoma relatado três vezes seguidas — *"ainda deu aquela mesma tela"* — não
+era o mesmo problema que a rodada 53 corrigiu. Eram **dois**, e só o primeiro
+tinha sido tratado.
+
+O `App.tsx` monta o miolo do app dentro de **uma** condição:
+
+```tsx
+{["feed", "schools", "schoolDetail", "calendar", "admin", "settings",
+  "contact", "eventDetail", "map"].includes(activeScreen) && (
+  <div className="w-full min-h-[100dvh] flex flex-col">
+    ...
+    {activeScreen === "plans" && ( <PlansAndPricing ... /> )}
+```
+
+Todos os ramos de tela — inclusive `plans`, `ia`, `subscription`,
+`masterFinance` e `schoolPortal` — ficam **dentro** desse bloco. Mas a lista da
+condição só citava as telas escolares.
+
+Consequência, ao abrir `/planos`:
+
+| Etapa | O que acontecia |
+| --- | --- |
+| Guarda de rotas | trocava a tela para `plans` |
+| Condição do shell | `false` → **nada era renderizado** |
+| Fundo | a cor de fundo da página, sem conteúdo |
+| Aviso laranja | aparecia, porque o toast é renderizado **fora** do shell |
+
+Exatamente o "fundo com uma notificação" descrito. A rodada 53 arrumou o
+conteúdo de uma tela que o App nunca chegava a montar.
+
+**Correção:** a lista passou a ser a mesma dos ramos que existem dentro do
+`AnimatePresence`. Nenhuma tela nova, nenhum roteador novo — só a condição que
+estava incompleta.
+
+### 41.2 O teste que faltava
+
+`test-round55-telas-comerciais.mjs` (novo, **44 verificações**) faz o que
+nenhuma suíte anterior fazia: lê o `App.tsx`, encontra a condição do shell, e
+**exige que todo `activeScreen === "x"` existente dentro do shell esteja na
+lista da condição**. Ramo sem entrada na lista = tela que renderiza vazio.
+
+Verificado nos dois sentidos: removendo as cinco telas comerciais da lista, o
+teste acusa **10 falhas**; com a correção, 44/44.
+
+### 41.3 Saída das telas que não têm barra de navegação
+
+Pedido: *"adicione uma opção para voltar para o dashboard também"*.
+
+O `BottomNav` só existe em `feed`, `schools`, `calendar`, `admin` e `settings`.
+Nas telas comerciais, no celular, a única saída era o "voltar" do navegador.
+
+Duas saídas, as duas usando a navegação que já existe:
+
+| Onde | O que é |
+| --- | --- |
+| Topo da tela de planos | botão **"Voltar ao dashboard"** com seta, mesma posição das outras telas internas |
+| Flutuante | `BackToDashboardButton` ganhou a prop `telaLivre`: nas telas `plans`/`ia`/`subscription`/`masterFinance` aparece para **qualquer pessoa logada** (destino: o mural) |
+
+O comportamento da introdução não mudou: lá o botão continua exigindo acesso
+administrativo e visitante continua não vendo nada.
+
+### 41.4 "Fácil acesso" do dashboard — não localizado
+
+Não existe no repositório nenhum bloco, título, variável, tabela ou coluna com
+esse nome (`grep` por `fácil acesso`, `acesso rápido`, `atalho`, `quick access`
+em `src/`, `supabase/` e em todo o histórico do git: zero ocorrências, e nenhum
+registro no banco). O assistente **não alterou nada por suposição** — trocar o
+conteúdo errado por dados fictícios seria pior que não mexer.
+
+O que existe hoje de "acesso rápido" no app, para o usuário apontar qual é:
+
+| Tela | Bloco |
+| --- | --- |
+| Introdução (`/`) | os 4 cards: Mural & Avisos, Calendário Letivo, Mapa & Localização, Central SOS |
+| Mural (`/feed`) | "Minha agenda" (compromissos pessoais) + a grade de eventos reais |
+| Calendário | faixa "Há N eventos cadastrados em outros meses" |
+| Assistente Elo | as 4 perguntas prontas |
+| Painel Admin | as pílulas de KPI no topo |
+| Painel do proprietário | aba **Resumo** |
+
+### 41.5 Verificação
+
+`tsc --noEmit` limpo · `npm run build` ok · bateria completa **33 suítes, 0
+falhas** · `test-round55` **44/44**.
+
+---
+
+## 42. Rodada 56 — o fácil acesso do dashboard mostra exemplos
+
+### 42.1 O que é o "dashboard" aqui
+
+No eloEscola o dashboard é a **tela inicial** (`/`): o botão da marca no
+cabeçalho leva para lá com o `title` *"Ir para o Dashboard EloEscola"* (e o
+"Mural & Eventos" da barra leva ao `/feed`). O **fácil acesso** são os quatro
+cards grandes logo abaixo do título:
+
+1. Mural & Avisos
+2. Calendário Letivo
+3. Mapa & Localização
+4. Central SOS & Apoio
+
+### 42.2 O que foi feito
+
+| Antes | Agora |
+| --- | --- |
+| texto genérico ("Notícias, comunicados oficiais…") | dois exemplos concretos por card, com selo **EXEMPLO** |
+
+O conteúdo saiu do componente e foi para `src/lib/exemplosAcessoRapido.ts`:
+constante literal, **sem nenhuma leitura do banco**. Não existe caminho de
+dados entre `public.events` e esses cards — nem `fetch`, nem serviço, nem prop.
+
+O componente `ExemplosDoCard` **não recebe lista de eventos** de propósito. No
+dia em que esses cards mostrarem dados reais, o caminho correto é o feed, com
+carregamento, erro e RLS — não uma prop atravessando a vitrine.
+
+### 42.3 A prova
+
+Como "não tem evento real aqui" é uma afirmação negativa, o
+`test-round56-exemplos-dashboard.mjs` (novo, **25 verificações**) prova por três
+caminhos independentes:
+
+1. **Estrutura** — `WelcomeScreen` não importa serviço de eventos, não faz
+   `fetch`/`.from()`, e o componente de exemplo não aceita lista.
+2. **Renderização (jsdom)** — monta a tela passando `events` com três eventos
+   inconfundíveis (`EVENTO-REAL-ALFA-...`, `-BETA-`, `-GAMA-`) e confirma que
+   **nenhum título, local ou id** aparece no HTML.
+3. **Conteúdo** — os oito exemplos têm o selo `EXEMPLO` e o prefixo
+   `Exemplo · `.
+
+Bateria completa: **34 suítes, 0 falhas**. `tsc` e `build` limpos.
