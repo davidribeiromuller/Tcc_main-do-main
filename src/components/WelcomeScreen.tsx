@@ -21,6 +21,11 @@ import {
 } from "lucide-react";
 import { User, Event } from "../types.ts";
 import { SchoolCarousel } from "./SchoolCarousel";
+import {
+  exemplosDoCard,
+  ROTULO_EXEMPLO,
+  type ExemploDeAcesso,
+} from "../lib/exemplosAcessoRapido.ts";
 
 export interface PartnerItem {
   id: string;
@@ -45,6 +50,44 @@ export const PARTNERS_DATA: PartnerItem[] = [
     repoName: "faculda-2-0.vercel.app"
   }
 ];
+
+/**
+ * Linhas de EXEMPLO do card de fácil acesso.
+ *
+ * Rodada 56: o pedido foi "coloque apenas exemplos, nao deixe os eventos
+ * reais". Estes cards nunca leram `public.events` — o conteúdo é constante em
+ * `lib/exemplosAcessoRapido.ts` —, mas o texto era genérico ("Notícias,
+ * comunicados oficiais..."), o que deixava dúvida sobre o que apareceria ao
+ * clicar. Agora cada card mostra dois exemplos concretos com o selo `EXEMPLO`,
+ * para ficar evidente que é demonstração, não programação oficial da escola.
+ *
+ * O componente não recebe `events` de propósito: no dia em que estes cards
+ * mostrarem dados reais, o caminho correto é o feed — com carregamento, erro e
+ * RLS — e não uma prop atravessando a vitrine.
+ */
+function ExemplosDoCard({ destino }: { destino: string }) {
+  const exemplos: ExemploDeAcesso[] = exemplosDoCard(destino);
+  if (exemplos.length === 0) return null;
+
+  return (
+    <ul className="mt-2.5 flex flex-col gap-1" aria-label={`Exemplos de ${destino}`}>
+      {exemplos.map((item) => (
+        <li
+          key={item.id}
+          className="flex items-start gap-1.5 text-[11px] leading-snug text-[#33553c] dark:text-[#96bfa0]"
+        >
+          <span
+            className="shrink-0 mt-0.5 font-mono text-[9px] font-bold tracking-wide px-1 py-0.5 rounded bg-[#bcdcc2]/70 dark:bg-[#2a4a33] text-[#1f4a2b] dark:text-[#a7d6b3]"
+            aria-hidden="true"
+          >
+            {ROTULO_EXEMPLO}
+          </span>
+          <span className="line-clamp-1">{item.exemplo.replace(/^Exemplo · /, "")}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 interface WelcomeScreenProps {
   onNavigate: (screen: string, param?: string) => void;
@@ -272,6 +315,7 @@ export default function WelcomeScreen({
                 <p className="text-xs text-[#395b41] dark:text-[#a3c5ab] mt-1 leading-snug line-clamp-2">
                   Notícias, comunicados oficiais e oportunidades acadêmicas atualizadas.
                 </p>
+                <ExemplosDoCard destino="feed" />
               </div>
             </div>
             <div className="flex items-center justify-between pt-2.5 border-t border-[#b7dcbd]/50 dark:border-[#35583b]/60 text-[11px] font-semibold text-[#2f5d38] dark:text-[#8fd19d]">
@@ -298,6 +342,7 @@ export default function WelcomeScreen({
                 <p className="text-xs text-[#395b41] dark:text-[#a3c5ab] mt-1 leading-snug line-clamp-2">
                   Eventos escolares, feiras científicas, festivais culturais e datas letivas.
                 </p>
+                <ExemplosDoCard destino="calendar" />
               </div>
             </div>
             <div className="flex items-center justify-between pt-2.5 border-t border-[#b7dcbd]/50 dark:border-[#35583b]/60 text-[11px] font-semibold text-[#2f5d38] dark:text-[#8fd19d]">
@@ -324,6 +369,7 @@ export default function WelcomeScreen({
                 <p className="text-xs text-[#395b41] dark:text-[#a3c5ab] mt-1 leading-snug line-clamp-2">
                   Mapa real com as escolas de Araucária e os eventos de Araucária e Curitiba.
                 </p>
+                <ExemplosDoCard destino="map" />
               </div>
             </div>
             <div className="flex items-center justify-between pt-2.5 border-t border-[#b7dcbd]/50 dark:border-[#35583b]/60 text-[11px] font-semibold text-[#2f5d38] dark:text-[#8fd19d]">
@@ -349,6 +395,7 @@ export default function WelcomeScreen({
                 <p className="text-xs text-[#395b41] dark:text-[#a3c5ab] mt-1 leading-snug line-clamp-2">
                   Patrulha Escolar, Polícia Militar, SAMU e canais de proteção aos estudantes.
                 </p>
+                <ExemplosDoCard destino="sos" />
               </div>
             </div>
             <div className="flex items-center justify-between pt-2.5 border-t border-[#b7dcbd]/50 dark:border-[#35583b]/60 text-[11px] font-semibold text-[#2f5d38] dark:text-[#8fd19d]">

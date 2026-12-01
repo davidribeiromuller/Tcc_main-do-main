@@ -2743,3 +2743,49 @@ O que existe hoje de "acesso rápido" no app, para o usuário apontar qual é:
 
 `tsc --noEmit` limpo · `npm run build` ok · bateria completa **33 suítes, 0
 falhas** · `test-round55` **44/44**.
+
+---
+
+## 42. Rodada 56 — o fácil acesso do dashboard mostra exemplos
+
+### 42.1 O que é o "dashboard" aqui
+
+No eloEscola o dashboard é a **tela inicial** (`/`): o botão da marca no
+cabeçalho leva para lá com o `title` *"Ir para o Dashboard EloEscola"* (e o
+"Mural & Eventos" da barra leva ao `/feed`). O **fácil acesso** são os quatro
+cards grandes logo abaixo do título:
+
+1. Mural & Avisos
+2. Calendário Letivo
+3. Mapa & Localização
+4. Central SOS & Apoio
+
+### 42.2 O que foi feito
+
+| Antes | Agora |
+| --- | --- |
+| texto genérico ("Notícias, comunicados oficiais…") | dois exemplos concretos por card, com selo **EXEMPLO** |
+
+O conteúdo saiu do componente e foi para `src/lib/exemplosAcessoRapido.ts`:
+constante literal, **sem nenhuma leitura do banco**. Não existe caminho de
+dados entre `public.events` e esses cards — nem `fetch`, nem serviço, nem prop.
+
+O componente `ExemplosDoCard` **não recebe lista de eventos** de propósito. No
+dia em que esses cards mostrarem dados reais, o caminho correto é o feed, com
+carregamento, erro e RLS — não uma prop atravessando a vitrine.
+
+### 42.3 A prova
+
+Como "não tem evento real aqui" é uma afirmação negativa, o
+`test-round56-exemplos-dashboard.mjs` (novo, **25 verificações**) prova por três
+caminhos independentes:
+
+1. **Estrutura** — `WelcomeScreen` não importa serviço de eventos, não faz
+   `fetch`/`.from()`, e o componente de exemplo não aceita lista.
+2. **Renderização (jsdom)** — monta a tela passando `events` com três eventos
+   inconfundíveis (`EVENTO-REAL-ALFA-...`, `-BETA-`, `-GAMA-`) e confirma que
+   **nenhum título, local ou id** aparece no HTML.
+3. **Conteúdo** — os oito exemplos têm o selo `EXEMPLO` e o prefixo
+   `Exemplo · `.
+
+Bateria completa: **34 suítes, 0 falhas**. `tsc` e `build` limpos.
