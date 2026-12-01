@@ -100,6 +100,12 @@ import {
   getAdminRoleType
 } from "../lib/permissions";
 import { getEventYearOptions, validateEventDate } from "../lib/dateGuards.ts";
+import {
+  resolverAutoriaDoEvento,
+  formatarCriadoEm,
+  notaDaOrigem,
+  type AutoriaDoEvento,
+} from "../lib/autoriaEvento.ts";
 import { fetchJsonApi } from "../lib/staticHosting.ts";
 
 interface AdminPanelProps {
@@ -211,6 +217,27 @@ export default function AdminPanel({
     }
     return "Diretoria Regional";
   };
+  /**
+   * Autoria de um evento — QUEM adicionou, com qual conta e QUANDO.
+   *
+   * Rodada 57, pedido: *"para o administrador da hierarquia mais alta, em cada
+   * evento adicionado, deve aparecer o nome e a conta de quem o adicionou e
+   * quando adicionou, mas só para essa categoria da hierarquia, independente se
+   * foi um adm mestre que adicionou"*.
+   *
+   * Por que não basta ler `creatorName`: os eventos criados antes da rodada 27
+   * não têm esse texto gravado (no banco de produção, todos estão com
+   * `creator_name` nulo). `resolverAutoriaDoEvento` cai para o nome de quem
+   * autorizou, depois para o cadastro do `creator_id` — e devolve nulo, sem
+   * inventar, quando não há nada. A resolução vive em `lib/autoriaEvento.ts`
+   * para ser testável sem React.
+   *
+   * Esta função só é CHAMADA quando `isChefe` — Funcionário ADM não vê a
+   * autoria de ninguém. O corte de acesso é na renderização, não aqui.
+   */
+  const autoriaDoEvento = (ev: Event): AutoriaDoEvento =>
+    resolverAutoriaDoEvento(ev, usersList ?? []);
+
   const currentAdminRole = getAdminRoleType(currentUser);
 
   const notifyAdmin = (message: string, type: "error" | "warning" | "success" = "warning") => {
@@ -2548,6 +2575,14 @@ export default function AdminPanel({
                             cada visitante.
                           */}
                           <th className="py-3.5 px-4 bg-slate-900">Responsável</th>
+                          {/*
+                            Rodada 57 — autoria. Coluna EXCLUSIVA do Chefe
+                            Administrador: Funcionário ADM vê a mesma tabela sem
+                            esta coluna, e o valor nem chega a ser calculado.
+                          */}
+                          {isChefe && (
+                            <th className="py-3.5 px-4 bg-slate-900">Adicionado por</th>
+                          )}
                           <th className="py-3.5 px-4 bg-slate-900 text-center">Confirmados</th>
                           <th className="py-3.5 px-4 bg-slate-900 text-right">Ações</th>
                         </tr>
@@ -2588,6 +2623,34 @@ export default function AdminPanel({
                                   </span>
                                 )}
                               </td>
+                              {isChefe &&
+                                (() => {
+                                  const autoria = autoriaDoEvento(ev);
+                                  const nota = notaDaOrigem(autoria);
+                                  return (
+                                    <td
+                                      className="py-3 px-4 text-slate-600 dark:text-slate-300 align-top"
+                                      title={nota || undefined}
+                                    >
+                                      <span className="block font-semibold text-slate-900 dark:text-slate-100">
+                                        {autoria.nome || "Autor não registrado"}
+                                      </span>
+                                      {autoria.conta && (
+                                        <span className="block text-[10px] font-mono break-all text-slate-500 dark:text-slate-400">
+                                          {autoria.conta}
+                                        </span>
+                                      )}
+                                      <span className="block text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                        {formatarCriadoEm(autoria.criadoEm)}
+                                      </span>
+                                      {nota && (
+                                        <span className="block text-[9px] text-amber-700 dark:text-amber-400 mt-0.5">
+                                          {nota}
+                                        </span>
+                                      )}
+                                    </td>
+                                  );
+                                })()}
                               <td className="py-3 px-4 text-center">
                                 <span className="font-mono font-semibold">
                                   {confirmadosPorEvento[ev.id] ?? 0}
@@ -2662,6 +2725,26 @@ export default function AdminPanel({
                       onExcluir={canModifyThisEvent ? () => setEventToDelete(ev) : undefined}
                       bloqueadoParaEditar={!canModifyThisEvent}
                       seuEvento={!!isMyEvent}
+                      /*
+                        Autoria no card — rodada 57. Passada APENAS para o Chefe
+                        Administrador. Para Funcionário ADM a prop é `null`, o
+                        card não desenha o bloco e a função nem é chamada.
+                      */
+                      autoria={
+                        isChefe
+                          ? (() => {
+                              const autoria = autoriaDoEvento(ev);
+                              return {
+                                nome: autoria.nome,
+                                conta: autoria.conta,
+                                criadoEm: autoria.criadoEm
+                                  ? formatarCriadoEm(autoria.criadoEm)
+                                  : null,
+                                nota: notaDaOrigem(autoria),
+                              };
+                            })()
+                          : null
+                      }
                     />
                   );
                 })

@@ -2789,3 +2789,103 @@ caminhos independentes:
    `Exemplo · `.
 
 Bateria completa: **34 suítes, 0 falhas**. `tsc` e `build` limpos.
+
+---
+
+## 43. Rodada 57 — autoria do evento, só para o Chefe Administrador
+
+### 43.1 O pedido
+
+> *"para o administrador da hierarquia mais alta, em cada evento adicionado,
+> deve aparecer o nome e a conta de quem o adicionou e quando adicionou, mas só
+> para essa categoria da hierarquia, independente se foi um adm mestre que
+> adicionou"*.
+
+### 43.2 O problema não era a tela — era o dado
+
+A coluna `creator_name`/`creator_email` existe desde a rodada 27, e o
+`handleAddEvent` passou a preenchê-la. Mas os eventos **criados antes disso**
+têm apenas `creator_id`.
+
+Medido no banco de produção:
+
+| Métrica | Valor |
+| --- | --- |
+| Eventos na tabela | **14** |
+| Com `creator_name` | **0** |
+| Com `created_at` | 14 |
+| `creator_id` distintos | 1 (todos `2`) |
+
+Mostrar só `creator_name` daria "—" em 100% dos casos, que é o mesmo que não
+ter a informação.
+
+### 43.3 A resolução, em ordem de confiança
+
+`src/lib/autoriaEvento.ts` (novo, função pura, sem React e sem banco):
+
+1. **Autor gravado** — `creator_name` + `creator_email`, o dado do próprio evento.
+2. **Quem autorizou** — `authorized_by_name` + `_email`, do fluxo de aprovação.
+3. **Cadastro do `creator_id`** — traduz o id pelo `usersList` do painel.
+4. **Nada conhecido** — devolve `null` e a tela diz "Autor não registrado".
+
+Nunca inventa nome. Não existe mais "Diretoria Escolar" como autor genérico.
+
+### 43.4 O caso do id 2 (armadilha real)
+
+`createEventDirectInSupabase` grava `creator_id: eventData.creatorId || 2`, e o
+id 2 é a conta **Diretoria Helena Wysocki**. Resolver esse id normalmente faria
+o painel afirmar que a Diretoria criou *todos* os eventos antigos — nome errado
+com aparência de dado confiável é pior que campo vazio: o Chefe cobraria a
+pessoa errada.
+
+Por isso o id 2 é marcado como `usuario_padrao` e a ficha mostra a ressalva
+*"Conta institucional usada como autor padrão pelo sistema antigo — pode não ser
+quem realmente criou."*
+
+### 43.5 Onde aparece (e para quem)
+
+| Onde | Só para o Chefe? | Como |
+| --- | --- | --- |
+| Card do evento no painel | **sim** | prop `autoria` passada apenas quando `isChefe` |
+| Tabela do painel | **sim** | coluna "Adicionado por" dentro de `{isChefe && …}` |
+| Detalhe do evento | **sim** | `App` devolve `null` via `autoriaVisivelPara` |
+| Mural público do aluno | **não existe** | `Feed` não passa a prop |
+| Portal da escola | **não existe** | mesma razão |
+
+O Funcionário ADM vê a mesma tabela e os mesmos cards **sem** o bloco — e o
+valor nem chega a ser calculado.
+
+**Nenhuma noção nova de hierarquia foi criada:** tudo continua decidido por
+`isChefeAdmin` em `lib/permissions.ts`. O pedido diz "independente se foi um adm
+mestre que adicionou", e o bloco não filtra por cargo de quem criou — quem
+criou aparece igual.
+
+### 43.6 Formatação da data
+
+`new Date("2026-11-27 12:11:13")` é interpretado como hora **local** em alguns
+navegadores e como UTC em outros — e o container de build roda em UTC, o
+navegador do usuário em BRT. Lendo os componentes em UTC, o horário exibido é
+exatamente o que `created_at` guardou.
+
+### 43.7 O teste
+
+`test-round57-autoria-evento.mjs` (novo, **45 verificações**):
+
+- **resolução pura**: prioridade do autor, fallback para o aprovador, tradução
+  pelo id, caso do id padrão, caso sem cadastro (não inventa), texto vazio;
+- **código**: a condição `isChefe` em cada ponto de exibição, e que o mural
+  público não passa a prop;
+- **jsdom**: card e detalhe mostram nome, conta e data **com** a prop e não
+  mostram nada **sem** ela.
+
+Verificado nos dois sentidos: removendo o `isChefeAdmin` do `App`, o teste
+acusa falha.
+
+Bateria completa: **35 suítes, 0 falhas**. `tsc` e `build` limpos.
+
+### 43.8 Dado histórico — não alterado
+
+Os 14 eventos antigos continuam com `creator_name` nulo. Preencher em massa
+significaria **inventar autor** (todos são `creator_id = 2`, o valor padrão), o
+que contradiz a regra de não simular dado. A tela resolve o caso com a ressalva
+do §43.4. A partir de agora, todo evento novo grava nome e conta de verdade.

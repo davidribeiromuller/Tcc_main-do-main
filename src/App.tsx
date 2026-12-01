@@ -61,6 +61,11 @@ import { resolverAcessoDoUsuario } from "./lib/accountAccessService.ts";
 import { dispensaPlanoPorSerAdministrativo } from "./lib/accountAccess.ts";
 import { autenticarContaEscolar } from "./lib/schoolAccountsService.ts";
 import { canAccessAdminPanel, isChefeAdmin } from "./lib/permissions.ts";
+import {
+  resolverAutoriaDoEvento,
+  formatarCriadoEm,
+  notaDaOrigem,
+} from "./lib/autoriaEvento.ts";
 import { saveUsersCache, readUsersCache } from "./lib/userCache.ts";
 import { isEventRetentionExpired } from "./lib/eventLifecycle.ts";
 import { confirmarPresenca } from "./lib/participationsService.ts";
@@ -2225,6 +2230,32 @@ export default function App() {
     }
   }, [activeScreen]);
 
+  /**
+   * Autoria exibida no DETALHE do evento — só para o Chefe Administrador.
+   *
+   * Rodada 57: *"em cada evento adicionado, deve aparecer o nome e a conta de
+   * quem o adicionou e quando adicionou, mas só para essa categoria da
+   * hierarquia, independente se foi um adm mestre que adicionou"*.
+   *
+   * A regra fica AQUI, num lugar só: sai `null` para todo mundo que não é
+   * Chefe, e o `EventDetail` nem renderiza o bloco. `isChefeAdmin` é a mesma
+   * função que decide o painel — não foi criada uma segunda noção de
+   * "hierarquia mais alta".
+   *
+   * A resolução do nome (incluindo os eventos antigos, sem `creator_name`)
+   * está em `lib/autoriaEvento.ts`, testada sem React.
+   */
+  const autoriaVisivelPara = (ev: Event | null) => {
+    if (!ev || !isChefeAdmin(currentUser)) return null;
+    const autoria = resolverAutoriaDoEvento(ev, usersList ?? []);
+    return {
+      nome: autoria.nome,
+      conta: autoria.conta,
+      criadoEm: autoria.criadoEm ? formatarCriadoEm(autoria.criadoEm) : null,
+      nota: notaDaOrigem(autoria),
+    };
+  };
+
   return (
     <div
       id="app-root-container"
@@ -2717,6 +2748,8 @@ export default function App() {
                     <EventDetail
                       event={selectedEvent}
                       currentUser={currentUser}
+                      /* Rodada 57 — autoria só para o Chefe Administrador. */
+                      autoria={autoriaVisivelPara(selectedEvent)}
                       onNavigateBack={() => navigateTo("feed")}
                       onDeleteEvent={handleDeleteEvent}
                       onCancelEvent={handleCancelEvent}
