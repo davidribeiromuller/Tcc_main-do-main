@@ -131,17 +131,24 @@ export function ofertaPorId(id: IdPlanoIndividual): OfertaIndividual {
 /**
  * Instituições e meios de pagamento apresentados na etapa de escolha.
  *
- * NENHUMA destas opções é uma integração de pagamento implementada. Elas são a
- * forma que o usuário escolhe para pagar; a confirmação depende do provedor
- * (Mercado Pago) estar configurado com credencial. Ver
- * `docs/PAGAMENTOS.md` para o que falta.
+ * NENHUMA destas opções é uma integração de pagamento automatizada. São a
+ * forma que o usuário escolhe para pagar; a confirmação é manual, pela equipe,
+ * até existir integração com credencial. Ver `docs/PAGAMENTOS.md`.
+ *
+ * MERCADO PAGO FOI RETIRADO (rodada 53, pedido do usuário: "nao consigo a api
+ * dele"). Era a única das cinco com código de integração pronto no projeto
+ * (`_shared/mercadopago.ts` + `billing-webhook`). O código do provedor NÃO foi
+ * apagado: continua servindo o fluxo institucional e pode ser reativado aqui
+ * bastando devolver a entrada nesta lista e configurar o token. Remover a
+ * opção da tela é decisão de produto; apagar a integração seria destruir
+ * trabalho que volta a ser útil se a credencial aparecer.
  *
  * A marca é desenhada com as iniciais e a cor de cada instituição, sem baixar
  * logotipo de terceiro: usar arquivo de marca sem licença no repositório é
  * problema jurídico, e a identidade visual do app não muda por isso.
  */
 export interface MeioPagamento {
-  id: "santander" | "mercadopago" | "inter" | "picpay" | "nubank";
+  id: "santander" | "inter" | "picpay" | "nubank";
   nome: string;
   /** Iniciais exibidas no selo (sem baixar logotipo de terceiro). */
   sigla: string;
@@ -160,14 +167,6 @@ export const MEIOS_DE_PAGAMENTO: MeioPagamento[] = [
     cor: "#EC0000",
     corTexto: "#FFFFFF",
     descricao: "Débito automático ou transferência",
-  },
-  {
-    id: "mercadopago",
-    nome: "Mercado Pago",
-    sigla: "MP",
-    cor: "#009EE3",
-    corTexto: "#FFFFFF",
-    descricao: "Pix, boleto ou cartão",
   },
   {
     id: "inter",

@@ -147,10 +147,13 @@ checar(
 console.log("\n── 4. Formas de pagamento ───────────────────────────────");
 
 const ids = P.MEIOS_DE_PAGAMENTO.map((m) => m.id);
-checar("exatamente 5 opções", P.MEIOS_DE_PAGAMENTO.length === 5);
+checar("exatamente 4 opções (Mercado Pago retirado a pedido)", P.MEIOS_DE_PAGAMENTO.length === 4);
+checar(
+  "Mercado Pago não aparece mais para o usuário",
+  !ids.includes("mercadopago") && !P.MEIOS_DE_PAGAMENTO.some((m) => /mercado/i.test(m.nome))
+);
 for (const [id, nome] of [
   ["santander", "Santander"],
-  ["mercadopago", "Mercado Pago"],
   ["inter", "Banco Inter"],
   ["picpay", "PicPay"],
   ["nubank", "Nubank"],
@@ -160,12 +163,24 @@ for (const [id, nome] of [
 }
 checar(
   "cada opção tem sigla distinta",
-  new Set(P.MEIOS_DE_PAGAMENTO.map((m) => m.sigla)).size === 5
+  new Set(P.MEIOS_DE_PAGAMENTO.map((m) => m.sigla)).size === 4
 );
 checar(
   "as cores das marcas são distintas",
-  new Set(P.MEIOS_DE_PAGAMENTO.map((m) => m.cor)).size === 5
+  new Set(P.MEIOS_DE_PAGAMENTO.map((m) => m.cor)).size === 4
 );
+{
+  // O código de integração do provedor não pode ter sido apagado: ele continua
+  // servindo o fluxo institucional e volta a ser útil se a credencial aparecer.
+  checar(
+    "a integração do Mercado Pago continua no servidor (só saiu da tela)",
+    readFileSync(new URL("./supabase/functions/_shared/mercadopago.ts", import.meta.url), "utf8").length > 500
+  );
+  checar(
+    "o webhook do provedor continua existindo",
+    readFileSync(new URL("./supabase/functions/billing-webhook/index.ts", import.meta.url), "utf8").includes("Deno.serve")
+  );
+}
 
 const checkout = ler("./src/lib/individualCheckout.ts");
 checar("a contratação envia só plano e ciclo (nunca preço)", /plan_id: entrada.planIdReferencia/.test(checkout) && !/preco|price_cents|valor/i.test(checkout.split("body: JSON.stringify")[1]?.split("})")[0] || ""));

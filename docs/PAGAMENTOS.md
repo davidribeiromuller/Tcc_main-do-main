@@ -14,7 +14,7 @@ credenciais do provedor não estiverem configuradas.
 | Peça | Onde | Estado |
 | --- | --- | --- |
 | Escolha do plano (individual) | `src/lib/individualPlans.ts` | pronto |
-| Etapa de pagamento (5 instituições) | `src/components/PlansAndPricing.tsx` | pronto |
+| Etapa de pagamento (4 instituições) | `src/components/PlansAndPricing.tsx` | pronto |
 | Registro da contratação | `billing-api` → `POST /me/subscription/start` | pronto |
 | Assinatura nasce **sem acesso** | `user_subscriptions.status = 'past_due'` | pronto |
 | Liberação apenas por confirmação | webhook → `status = 'active'` | **depende de credencial** |
@@ -62,19 +62,36 @@ marcar `active`. Precisa:
 
 O código do webhook já está escrito; o que falta é credencial e teste real.
 
-### 3.3 As cinco instituições da tela
+### 3.3 As quatro instituições da tela
 
-Santander, Mercado Pago, Banco Inter, PicPay e Nubank aparecem como **escolha
-do usuário**, não como integrações. Ou seja:
+Santander, Banco Inter, PicPay e Nubank aparecem como **escolha do usuário**,
+não como integrações. **Nenhuma delas tem API integrada neste projeto.**
 
-- **Mercado Pago** é o único com integração de código pronta (`mercadopago.ts`).
-- **Santander, Inter, PicPay e Nubank** não têm API integrada neste projeto.
-  Escolhê-las registra a preferência e a contratação; a cobrança precisaria ser
-  combinada manualmente até existir integração — e isso está dito na tela.
+Escolher uma registra a preferência e a contratação; a cobrança e a confirmação
+são **manuais**, feitas pela equipe, até existir integração — e a tela diz isso.
 
-Integrar as outras quatro exigiria, para cada uma: contrato/credenciamento,
+Integrar cada uma exigiria: contrato/credenciamento com a instituição,
 credenciais próprias (client id/secret, certificado), API de cobrança e API de
 webhook. **Nada disso foi inventado ou simulado.**
+
+### 3.3.1 Por que o Mercado Pago saiu da tela
+
+Pedido do usuário: *"nao consigo a api dele"*. A opção foi removida da lista
+em `src/lib/individualPlans.ts`.
+
+O que **não** foi removido: o código de integração
+(`supabase/functions/_shared/mercadopago.ts` e `billing-webhook`). Ele continua
+no projeto porque também serve o **fluxo institucional** (cobrança de escola),
+que não foi alterado. Para trazer a opção de volta basta devolver a entrada na
+lista de meios de pagamento e configurar `MERCADOPAGO_ACCESS_TOKEN`; apagar a
+integração seria destruir trabalho que volta a ser útil no dia em que a
+credencial aparecer.
+
+Efeito prático: **não há mais nenhum caminho de confirmação automática de
+pagamento disponível.** Toda liberação de assinatura individual passa a
+depender de ação manual no banco (ou de um futuro provedor integrado). Isso é
+coerente com a regra de nunca liberar sem pagamento — só deixa o processo mais
+lento.
 
 ### 3.4 Rotinas de ciclo de vida
 

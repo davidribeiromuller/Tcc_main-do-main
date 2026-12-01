@@ -2543,9 +2543,15 @@ planos.
 ### 40.4 Formas de pagamento
 
 Etapa nova, na mesma página (não há segunda tela de planos): título **ESCOLHA
-SUA FORMA DE PAGAMENTO**, cinco opções com selo na cor de cada instituição —
-Santander, Mercado Pago, Banco Inter, PicPay, Nubank — e o botão **CONTINUAR
-PARA PAGAMENTO**.
+SUA FORMA DE PAGAMENTO**, com selo na cor de cada instituição e o botão
+**CONTINUAR PARA PAGAMENTO**.
+
+Começaram cinco opções; ficaram quatro. **Mercado Pago saiu a pedido do
+usuário** ("nao consigo a api dele"). Era a única com código de integração
+pronto — o código **não** foi apagado, porque também atende o fluxo
+institucional. Consequência registrada: sem ela, nenhuma opção da tela tem
+confirmação automática; a liberação passa a ser manual. Ver `docs/PAGAMENTOS.md`
+§3.3.1.
 
 O resumo mostra plano escolhido e preço juntos, para não haver dúvida de qual
 valor está sendo contratado. Os selos usam iniciais e cor da marca: baixar
@@ -2588,7 +2594,7 @@ teste a limpar).
 
 | Suíte | Resultado |
 | --- | --- |
-| `test-round53-planos-pagamento.mjs` (nova) | **71 ok** |
+| `test-round53-planos-pagamento.mjs` (nova) | **72 ok** |
 | `test-round52-controle-acesso.mjs` | 68 ok |
 | `test-round50-cadastro-comunicado.mjs` | 35 ok |
 | `test-round46-comunicados-cancelamento.mjs` | 79 ok |
