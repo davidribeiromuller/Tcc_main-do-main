@@ -2957,3 +2957,75 @@ nota: null   ← sem ressalva: é autoria declarada, não inferida
 
 `test-round57` foi de 45 para **53 verificações**, cobrindo os três caminhos de
 escrita (cliente, sugestão da IA e API). Bateria: **35 suítes, 0 falhas**.
+
+---
+
+## 45. Rodada 57d — a autoria se perdia entre as DUAS tabelas espelhadas
+
+O banco estava certo (evento 32 com `creator_id = 200`, nome e conta) e a tela
+continuava mostrando "Autor não registrado". A causa estava entre os dois.
+
+### 45.1 O app lê duas tabelas e a errada ganhava
+
+`fetchEventsDirectFromSupabase` consulta, nesta ordem:
+
+1. `eventos` (português, nativa do Supabase);
+2. `events` (inglesa, espelho).
+
+Cada evento é deduplicado por id **e por título**. Como `eventos` é lida
+primeiro, **ela vence** — e a linha de `events`, que trazia a autoria, era
+descartada como duplicada.
+
+Só que `eventos` **não tem coluna `creator_id`** (só `creator_name` e
+`creator_email`), e o insert nunca preenchia nem essas duas. Medido no banco:
+
+| Tabela | Linhas | Com autor |
+| --- | --- | --- |
+| `events` | 17 | **17** |
+| `eventos` | 21 | **0** ← era daqui que a UI lia |
+
+### 45.2 A correção, em dois lugares
+
+**Na leitura.** `enriquecerAutoria(alvo, fonte)` copia para o registro já
+escolhido apenas os campos de autoria que estiverem **vazios** no alvo: nome,
+conta, `creator_id` (que só existe no espelho), cargo e dados de autorização.
+Nada mais é tocado — cidade, categoria e retenção continuam vindo de `eventos`,
+como antes. Inverter a ordem das tabelas mexeria nesses campos; o merge não.
+
+**Na escrita.** O insert em `eventos` passou a gravar `creator_name`,
+`creator_email` e os campos de autorização. Sem isso, o problema voltaria no
+próximo evento criado.
+
+### 45.3 Dados corrigidos — com registro
+
+| Ação | Valor |
+| --- | --- |
+| Linhas de `eventos` atualizadas | **17** |
+| Critério | casamento por título com `events` (17 de 21) |
+| Autor | David Ribeiro Muller |
+| Registro | `platform_audit_logs` id 5, ação `evento.autor_sincronizado_eventos` |
+
+As **4 linhas restantes** são registros de seed (`Semana da Tecnologia`,
+`Feira de Ciências Municipal`, `Mostra Cultural Escolar`, `Feira de
+Profissões`), todos com `status = 'excluido'` — não aparecem no app e não têm
+correspondência em `events`. Não receberam autor: seria inventar.
+
+### 45.4 Verificado de ponta a ponta
+
+Linha real do evento 32 (o do print) passando pelos mapeadores de produção,
+**antes e depois** do merge:
+
+```
+--- antes (registro de `eventos`, que vence a deduplicação) ---
+creatorId: null | nome: null
+
+--- depois do merge ---
+creatorId: 200 | nome: David Ribeiro Muller
+conta: davidribeiromuller2009@gmail.com
+origem: autor
+nota: null          ← sem ressalva
+```
+
+`test-round57` foi de 53 para **63 verificações**, incluindo que o merge **não
+sobrescreve** autor já gravado (o risco de corrigir um lado e estragar o outro).
+Bateria: **35 suítes, 0 falhas**. `tsc` e `build` limpos.

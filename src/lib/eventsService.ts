@@ -182,6 +182,37 @@ export function mapSupabaseEventsTableToEvent(row: any): Event {
  * Busca os eventos diretamente do Supabase Client via REST/PostgREST.
  * Realiza a leitura das tabelas 'eventos' e 'events' respeitando unicidade por ID e Título.
  */
+/**
+ * Copia a autoria ausente de um evento para o outro.
+ *
+ * ## Rodada 57d — por que isto é necessário
+ *
+ * O app mantém duas tabelas espelhadas: `eventos` (português, nativa do
+ * Supabase) e `events` (inglês, espelho). `fetchEventsDirectFromSupabase` lê as
+ * duas e deduplica por id e por título.
+ *
+ * O problema: `eventos` era lida PRIMEIRO e vencia a deduplicação — e a coluna
+ * `creator_name` dessa tabela nunca era preenchida na criação. Resultado: a UI
+ * recebia a linha sem autor e mostrava "Autor não registrado", mesmo com a
+ * linha de `events` tendo nome, conta e `creator_id` completos.
+ *
+ * Em vez de inverter a ordem das tabelas (o que mexeria em cidade, categoria e
+ * retenção, que também são resolvidos por ali), o duplicado **enriquece** o
+ * registro já escolhido: só os campos de autoria que estiverem vazios são
+ * preenchidos. O resto continua exatamente como era.
+ */
+/** Exportada para teste: o merge das duas tabelas não pode regredir. */
+export function enriquecerAutoria(alvo: Event, fonte: Event): void {
+  if (!alvo.creatorName && fonte.creatorName) alvo.creatorName = fonte.creatorName;
+  if (!alvo.creatorEmail && fonte.creatorEmail) alvo.creatorEmail = fonte.creatorEmail;
+  // `eventos` não tem coluna `creator_id`; o id vem sempre do espelho.
+  if (alvo.creatorId == null && fonte.creatorId != null) alvo.creatorId = fonte.creatorId;
+  if (!alvo.creatorRole && fonte.creatorRole) alvo.creatorRole = fonte.creatorRole;
+  if (!alvo.authorizedByName && fonte.authorizedByName) alvo.authorizedByName = fonte.authorizedByName;
+  if (!alvo.authorizedByEmail && fonte.authorizedByEmail) alvo.authorizedByEmail = fonte.authorizedByEmail;
+  if (!alvo.authorizedAt && fonte.authorizedAt) alvo.authorizedAt = fonte.authorizedAt;
+}
+
 export async function fetchEventsDirectFromSupabase(): Promise<{ events: Event[]; error: any }> {
   if (!isSupabaseConfigured()) {
     return {
@@ -217,6 +248,12 @@ export async function fetchEventsDirectFromSupabase(): Promise<{ events: Event[]
           seenIds.add(mapped.id);
           seenTitles.add(normTitle);
           combined.push(mapped);
+        } else {
+          // Duplicado: aproveita a autoria que este registro trouxer.
+          const existente = combined.find(
+            (e) => e.id === mapped.id || (e.title || "").trim().toLowerCase() === normTitle
+          );
+          if (existente) enriquecerAutoria(existente, mapped);
         }
       }
     }
@@ -245,6 +282,16 @@ export async function fetchEventsDirectFromSupabase(): Promise<{ events: Event[]
           seenIds.add(mapped.id);
           seenTitles.add(normTitle);
           combined.push(mapped);
+        } else {
+          /*
+            ESTE é o caso que importava (rodada 57d): o evento já entrou pela
+            tabela `eventos`, que não guarda autor. Aqui ele recebe
+            `creator_name`, `creator_email` e `creator_id` do espelho.
+          */
+          const existente = combined.find(
+            (e) => e.id === mapped.id || (e.title || "").trim().toLowerCase() === normTitle
+          );
+          if (existente) enriquecerAutoria(existente, mapped);
         }
       }
     }
@@ -396,6 +443,19 @@ export async function createEventDirectInSupabase(eventData: {
       link_inscricao: eventData.website || null,
       imagem: eventData.image || "https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=600",
       criado_em: new Date().toISOString(),
+      /*
+        Rodada 57d — a tabela `eventos` tem `creator_name`/`creator_email`
+        (confirmado no banco) mas o insert nunca as preenchia. Como esta tabela
+        é lida ANTES do espelho `events` e vence a deduplicação, o autor se
+        perdia na leitura mesmo estando gravado em `events`. `eventos` não tem
+        coluna de id do autor: o vínculo continua vindo do espelho, e a
+        leitura combina os dois (ver `enriquecerAutoria`).
+      */
+      creator_name: eventData.creatorName ?? null,
+      creator_email: eventData.creatorEmail ?? null,
+      authorized_by_name: eventData.authorizedByName ?? null,
+      authorized_by_email: eventData.authorizedByEmail ?? null,
+      authorized_at: eventData.authorizedByName ? new Date().toISOString() : null,
       lat: typeof eventData.lat === "number" ? eventData.lat : null,
       lng: typeof eventData.lng === "number" ? eventData.lng : null,
     };
