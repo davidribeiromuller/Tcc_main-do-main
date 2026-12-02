@@ -132,6 +132,8 @@ checar(
 
 checar("texto vazio não vira autor", A.resolverAutoriaDoEvento({ creatorName: "   " }).nome === null);
 
+const servicoEventos = ler("./src/lib/eventsService.ts");
+
 console.log("\nA2. Os caminhos de escrita gravam e devolvem o autor\n");
 
 /*
@@ -140,7 +142,6 @@ console.log("\nA2. Os caminhos de escrita gravam e devolvem o autor\n");
   `creator_id` para o objeto `Event`. Sem o id, o passo "traduzir o id pelo
   cadastro" nunca rodava.
 */
-const servicoEventos = ler("./src/lib/eventsService.ts");
 checar(
   "o mapeador da tabela 'eventos' copia creator_id",
   (servicoEventos.match(/creatorId: row\.creator_id/g) || []).length >= 2
@@ -181,6 +182,76 @@ checar("schema do servidor declara creator_email", /creatorEmail: text\('creator
 checar(
   "a rota da API envia o nome e a conta do usuário autenticado",
   /creatorName: dbUser\?\.nome/.test(ler("./server.ts"))
+);
+
+console.log("\nA3. As DUAS tabelas espelhadas somam autoria (rodada 57d)\n");
+
+/*
+  O bug do print: `eventos` é lida primeiro e vence a deduplicação, e a coluna
+  de autor dessa tabela vinha vazia. A linha de `events` — com nome, conta e
+  `creator_id` — era descartada por ser duplicada.
+*/
+const { enriquecerAutoria, mapSupabaseEventoToEvent, mapSupabaseEventsTableToEvent } = await import(
+  "./src/lib/eventsService.ts"
+);
+
+const deEventos = mapSupabaseEventoToEvent({
+  id: 26,
+  titulo: "Feira de Profissões da PUC-PR",
+  local: "PUC-PR",
+  data_inicio: "2027-09-25T15:00:00.000Z",
+  criado_em: "2026-12-02 00:45:37.479",
+  creator_name: null,
+  creator_email: null,
+});
+const deEvents = mapSupabaseEventsTableToEvent({
+  id: 32,
+  title: "Feira de Profissões da PUC-PR",
+  location: "PUC-PR",
+  day: 25,
+  month: 8,
+  year: 2027,
+  creator_id: 200,
+  creator_name: "David Ribeiro Muller",
+  creator_email: "davidribeiromuller2009@gmail.com",
+  created_at: "2026-12-02 00:45:37.479",
+});
+
+checar("antes do merge, o registro de `eventos` não tem autor", !deEventos.creatorName && !deEventos.creatorId);
+enriquecerAutoria(deEventos, deEvents);
+checar("o merge traz o nome do espelho", deEventos.creatorName === "David Ribeiro Muller");
+checar("o merge traz a conta do espelho", deEventos.creatorEmail === "davidribeiromuller2009@gmail.com");
+checar("o merge traz o creator_id (que `eventos` não tem)", deEventos.creatorId === 200);
+
+const autoriaCombinada = A.resolverAutoriaDoEvento(deEventos, [
+  { id: 200, nome: "David Ribeiro Muller", email: "davidribeiromuller2009@gmail.com" },
+]);
+checar("a autoria resolve como declarada, sem ressalva", autoriaCombinada.origemDoNome === "autor");
+checar("sem nota de dúvida", A.notaDaOrigem(autoriaCombinada) === null);
+
+// O merge NÃO pode sobrescrever dado já existente.
+const alvoPreenchido = mapSupabaseEventsTableToEvent({
+  id: 99,
+  title: "X",
+  location: "Y",
+  day: 1,
+  month: 0,
+  year: 2027,
+  creator_id: 819,
+  creator_name: "JOAO FELIPE",
+  creator_email: "joao@escola.pr.gov.br",
+});
+enriquecerAutoria(alvoPreenchido, deEvents);
+checar("merge não sobrescreve autor já gravado", alvoPreenchido.creatorName === "JOAO FELIPE");
+checar("merge não sobrescreve o id já gravado", alvoPreenchido.creatorId === 819);
+
+checar(
+  "o insert grava autor na tabela `eventos` (antes ficava vazio)",
+  /creator_name: eventData\.creatorName \?\? null/.test(servicoEventos)
+);
+checar(
+  "a leitura combina as duas tabelas",
+  (servicoEventos.match(/enriquecerAutoria\(existente, mapped\)/g) || []).length === 2
 );
 
 console.log("\nB. A regra de categoria está no código\n");
