@@ -127,10 +127,22 @@ export async function fetchEventSuggestions(
 /**
  * Aprova uma sugestão: cria o evento no app e no banco
  * (tabelas `events` e `eventos`) e marca a sugestão como aprovada.
+ *
+ * ## Rodada 57c — este caminho não gravava o autor
+ *
+ * A publicação por sugestão da IA chama `createEventDirectInSupabase` direto,
+ * sem passar pelo `handleAddEvent` do App — que é quem injeta
+ * `creatorId`/`creatorName`/`creatorEmail`. Resultado: evento publicado por
+ * aqui nascia sem autoria, e o painel do Chefe mostrava "Autor não registrado"
+ * para eventos recentes.
+ *
+ * `autorNome`/`autorEmail` são a pessoa que **aprovou** (é ela quem publica de
+ * fato). `autorId` alimenta o `creator_id`.
  */
 export async function approveEventSuggestion(
   suggestionId: number,
-  reviewedBy: string
+  reviewedBy: string,
+  autor?: { id?: number | null; nome?: string | null; email?: string | null }
 ): Promise<{ success: boolean; eventId?: number; error: any }> {
   if (!isSupabaseConfigured()) {
     return { success: false, error: new Error("Supabase não configurado") };
@@ -172,6 +184,13 @@ export async function approveEventSuggestion(
       category: sugestao.category,
       city: sugestao.city,
       schoolName: sugestao.school_name,
+      /*
+        Autor = quem aprovou. Sem isto o evento publicado pela aba Sugestões
+        nascia órfão de autoria (ver comentário da função).
+      */
+      creatorId: autor?.id ?? undefined,
+      creatorName: autor?.nome ?? reviewedBy,
+      creatorEmail: autor?.email ?? null,
     } as any);
 
     if (!resultado.success) {

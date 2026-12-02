@@ -80,6 +80,15 @@ export function mapSupabaseEventoToEvent(row: any): Event {
     requirements: requirements || null,
     description: row.descricao || row.description || null,
     creatorRole: organizador || "Diretoria Escolar",
+    /*
+      Rodada 57b — `creator_id` NÃO estava sendo mapeado.
+
+      Consequência: `ev.creatorId` chegava `undefined` no frontend e o passo de
+      "traduzir o id pelo cadastro" (a resolução dos eventos antigos, que só têm
+      o id e não têm o nome) nunca rodava. A ficha mostrava "Autor não
+      registrado" mesmo havendo autor identificável no banco.
+    */
+    creatorId: row.creator_id ?? row.creatorId ?? null,
     creatorName: row.creator_name || null,
     creatorEmail: row.creator_email || null,
     authorizedByName: row.authorized_by_name || null,
@@ -139,6 +148,8 @@ export function mapSupabaseEventsTableToEvent(row: any): Event {
     requirements: row.requirements || null,
     description: row.description || null,
     creatorRole: row.creator_role || row.creatorRole || "Diretoria Escolar",
+    /** Rodada 57b — mesmo motivo do mapper acima: o id faltava. */
+    creatorId: row.creator_id ?? row.creatorId ?? null,
     creatorName: row.creator_name || null,
     creatorEmail: row.creator_email || null,
     authorizedByName: row.authorized_by_name || null,

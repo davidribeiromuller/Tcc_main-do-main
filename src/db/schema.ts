@@ -39,6 +39,17 @@ export const events = pgTable('events', {
   website: text('website'),
   image: text('image'),
   creatorId: integer('creator_id').references(() => users.id),
+  /*
+    Rodada 57c — autoria em texto.
+
+    O schema do servidor (Drizzle) só declarava `creator_id`, então o caminho
+    `POST /api/events` gravava o evento sem nome nem conta — e o painel do
+    Chefe mostrava "Autor não registrado" para eventos recentes. As colunas já
+    existiam no banco (foram adicionadas pela interface); faltava declará-las
+    aqui para o insert do servidor alcançá-las.
+  */
+  creatorName: text('creator_name'),
+  creatorEmail: text('creator_email'),
   createdAt: timestamp('created_at').defaultNow(),
 });
 

@@ -237,7 +237,17 @@ export default function EventSuggestionsTab({
     try {
       const { success, error } = await approveEventSuggestion(
         s.id,
-        currentUser?.nome || currentUser?.email || "admin"
+        currentUser?.nome || currentUser?.email || "admin",
+        /*
+          Rodada 57c — sem estes três campos o evento publicado pela aba
+          Sugestões nascia sem autoria, e o Chefe via "Autor não registrado"
+          mesmo em evento criado naquele minuto.
+        */
+        {
+          id: currentUser?.id ?? null,
+          nome: currentUser?.nome ?? null,
+          email: currentUser?.email ?? null,
+        }
       );
       if (!success) throw new Error(error?.message || "Falha ao publicar a sugestão.");
       notify(`"${s.title}" publicado no app!`, "success");

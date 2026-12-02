@@ -257,6 +257,9 @@ export async function createNewEvent(data: {
   website?: string | null;
   image?: string | null;
   creatorId?: number;
+  /** Rodada 57c — autoria em texto (ver `db/schema.ts`). */
+  creatorName?: string | null;
+  creatorEmail?: string | null;
 }) {
   // Always synchronize fallback store
   try {
@@ -315,6 +318,14 @@ export async function createNewEvent(data: {
           ...data,
           time: data.time || '18:00',
           isPaid: data.isPaid || false,
+          /*
+            `...data` espalha o objeto inteiro, mas os nomes das colunas de
+            autoria não coincidem com os da interface (`creator_name` ×
+            `creatorName`). Declarar explicitamente garante que o insert
+            alcance as colunas certas.
+          */
+          creatorName: data.creatorName ?? null,
+          creatorEmail: data.creatorEmail ?? null,
         })
         .onConflictDoUpdate({
           target: events.id,

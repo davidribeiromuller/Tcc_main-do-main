@@ -2889,3 +2889,71 @@ Os 14 eventos antigos continuam com `creator_name` nulo. Preencher em massa
 significaria **inventar autor** (todos são `creator_id = 2`, o valor padrão), o
 que contradiz a regra de não simular dado. A tela resolve o caso com a ressalva
 do §43.4. A partir de agora, todo evento novo grava nome e conta de verdade.
+
+---
+
+## 44. Rodada 57b/57c — a autoria aparecia vazia (causa real)
+
+O print do usuário mostrou a ficha certa e o dado errado: **"Autor não
+registrado · Conta —"**. A tela da rodada 57 estava funcionando; o autor é que
+não chegava nela. Três causas, todas de fiação:
+
+### 44.1 O mapeador não copiava `creator_id`
+
+`mapSupabaseEventsTableToEvent` e `mapSupabaseEventoToEvent` copiavam
+`creator_name` e `creator_email`, mas **não** `creator_id`. Resultado:
+`ev.creatorId` chegava `undefined` no frontend e o passo "traduzir o id pelo
+cadastro" — exatamente o que resolve evento antigo — **nunca rodava**.
+
+Sem o id, um evento com `creator_id` preenchido e sem o nome gravado caía no
+caso "nada conhecido" e virava "Autor não registrado".
+
+### 44.2 A aba Sugestões publicava sem autor
+
+A publicação por sugestão da IA chama `createEventDirectInSupabase` **direto**,
+sem passar pelo `handleAddEvent` do App — que é quem injeta os campos de
+autoria. Todo evento publicado por ali nascia órfão.
+
+`approveEventSuggestion` passou a receber `{ id, nome, email }` de quem aprova,
+e `EventSuggestionsTab` passou o usuário logado.
+
+### 44.3 A API do servidor não declarava as colunas
+
+O schema Drizzle (`src/db/schema.ts`) só declarava `creator_id`. O caminho
+`POST /api/events` do Express gravava sem nome nem conta, mesmo com os campos
+presentes no objeto. As colunas existem no banco; faltava declará-las para o
+insert do servidor alcançá-las.
+
+### 44.4 Dado histórico corrigido — com registro
+
+Os 16 eventos estavam com `creator_id = 2` (o valor padrão do código, conta
+institucional) e sem nome. O proprietário esclareceu no print que os criou.
+
+| Ação | Valor |
+| --- | --- |
+| Eventos atualizados | **16** |
+| Autor atribuído | David Ribeiro Muller |
+| Conta | davidribeiromuller2009@gmail.com |
+| `creator_id` | 200 |
+| Registro | `platform_audit_logs` id 4, ação `evento.autor_atribuido_retroativo` |
+
+Nada de "inventar autor": foi o próprio autor do sistema quem identificou a
+autoria, e a operação ficou auditada com quantidade e motivo.
+
+### 44.5 Verificação de ponta a ponta
+
+Peguei a linha real do banco (evento 29) e passei pelos mapeadores de produção:
+
+```
+creatorId mapeado: 200
+creatorName mapeado: David Ribeiro Muller
+autoria: { nome: "David Ribeiro Muller",
+           conta: "davidribeiromuller2009@gmail.com",
+           criadoEm: "2026-11-27 12:11:13.238",
+           origemDoNome: "autor" }
+data: 27/11/2026 às 12:11
+nota: null   ← sem ressalva: é autoria declarada, não inferida
+```
+
+`test-round57` foi de 45 para **53 verificações**, cobrindo os três caminhos de
+escrita (cliente, sugestão da IA e API). Bateria: **35 suítes, 0 falhas**.

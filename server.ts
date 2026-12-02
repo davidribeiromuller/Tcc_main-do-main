@@ -1297,6 +1297,14 @@ async function startServer() {
         website: website ? String(website).trim() : null,
         image: image ? String(image).trim() : "https://images.unsplash.com/photo-1501281668745-f7f57925c3b4?w=400",
         creatorId: creatorId || undefined,
+        /*
+          Rodada 57c — o caminho da API também registra a autoria. Sem isto, um
+          evento publicado por `POST /api/events` nascia sem nome nem conta e o
+          painel do Chefe mostrava "Autor não registrado". O evento sempre tem
+          um usuário autenticado aqui (`requireAuth`), então há o que gravar.
+        */
+        creatorName: dbUser?.nome ?? (req.user as any)?.name ?? null,
+        creatorEmail: dbUser?.email ?? req.user?.email ?? null,
       });
 
       res.status(201).json({ event: newEvent });

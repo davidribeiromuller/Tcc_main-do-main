@@ -132,6 +132,57 @@ checar(
 
 checar("texto vazio não vira autor", A.resolverAutoriaDoEvento({ creatorName: "   " }).nome === null);
 
+console.log("\nA2. Os caminhos de escrita gravam e devolvem o autor\n");
+
+/*
+  Rodada 57b — o bug que só apareceu no print do usuário: a tela de autoria
+  existia, mas mostrava "Autor não registrado" porque o MAPEADOR não copiava
+  `creator_id` para o objeto `Event`. Sem o id, o passo "traduzir o id pelo
+  cadastro" nunca rodava.
+*/
+const servicoEventos = ler("./src/lib/eventsService.ts");
+checar(
+  "o mapeador da tabela 'eventos' copia creator_id",
+  (servicoEventos.match(/creatorId: row\.creator_id/g) || []).length >= 2
+);
+checar(
+  "o mapeador da tabela 'events' copia creator_id",
+  /creatorId: row\.creator_id/.test(servicoEventos)
+);
+
+/*
+  Rodada 57c — a aba Sugestões publicava por `createEventDirectInSupabase`
+  direto, sem passar por `handleAddEvent`, e o evento nascia sem autor.
+*/
+const sugestoes = ler("./src/lib/eventSuggestionsService.ts");
+checar(
+  "a publicação por sugestão grava o autor",
+  /creatorName: autor\?\.nome \?\? reviewedBy/.test(sugestoes)
+);
+checar(
+  "e também a conta",
+  /creatorEmail: autor\?\.email/.test(sugestoes)
+);
+checar(
+  "a aba Sugestões passa o usuário logado",
+  // A janela precisa cobrir o bloco de comentário entre a chamada e o objeto.
+  /approveEventSuggestion\([\s\S]{0,700}id: currentUser\?\.id/.test(
+    ler("./src/components/EventSuggestionsTab.tsx")
+  )
+);
+
+/*
+  O caminho do servidor (Express) tem schema próprio; ele também precisava
+  declarar as colunas de autoria, senão `POST /api/events` gravava sem nome.
+*/
+const schema = ler("./src/db/schema.ts");
+checar("schema do servidor declara creator_name", /creatorName: text\('creator_name'\)/.test(schema));
+checar("schema do servidor declara creator_email", /creatorEmail: text\('creator_email'\)/.test(schema));
+checar(
+  "a rota da API envia o nome e a conta do usuário autenticado",
+  /creatorName: dbUser\?\.nome/.test(ler("./server.ts"))
+);
+
 console.log("\nB. A regra de categoria está no código\n");
 
 const app = ler("./src/App.tsx");
